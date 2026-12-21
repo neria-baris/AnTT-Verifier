@@ -55,7 +55,8 @@ def _rejected(execution: Execution) -> tuple[Any, ...]:
 
 def test_e1_feasibility_example_parses_exactly() -> None:
     """E1: the four-item example of docs/feasibility.md gives exact statement, items, closure."""
-    text = FEASIBILITY.read_text(encoding="utf-8")
+    # Markdown is not published, so a public clone checks the transcript without the quotation.
+    text = FEASIBILITY.read_text(encoding="utf-8") if FEASIBILITY.exists() else None
     for selector in ("Anchor", "Claim"):
         execution = _execution(selector)
         manifest = read_manifest(execution)
@@ -63,7 +64,7 @@ def test_e1_feasibility_example_parses_exactly() -> None:
         assert manifest.closure == b"data B : Type 0 where\n  t : B\n\nGoal : Type 0\nGoal = B\n\n"
         assert manifest.conclusion == ("Goal → Goal" if selector == "Anchor" else "Goal")
         # The Claim fixture is the verbatim block quoted in the feasibility document.
-        if selector == "Claim":
+        if selector == "Claim" and text is not None:
             quoted = [
                 line[4:] for line in text.splitlines() if line.startswith("    ") and line.strip()
             ]
