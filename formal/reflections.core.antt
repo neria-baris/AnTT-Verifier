@@ -1,0 +1,187 @@
+-- Formal Reflections library (task 08, layout item 2). Checked after formal/foundation.core.antt as one ordered unit.
+-- No imports, axioms, postulates, holes or native extensions.
+-- Copyright 2026 Anthropic PBC; SPDX-License-Identifier: Apache-2.0 (the shapes of pathpOverProps, pathpIsProp, the
+-- set-truncation data type and the hub/spoke/base-filler argument of hubMethod/spokeMethod/setTruncElim are adapted from the
+-- pinned fixtures SetTruncElimIntoSets.core.antt and Trunc.core.antt, which follow the Agda cubical library (MIT) and
+-- cctt (MIT); licence texts: tests/reference/probes/upstream-reflection/LICENSE-AnTT, LICENSE-cubical, LICENSE-cctt).
+-- hubLoopNull, nullLoopsToSet, hubSpokeIsSet, setTruncIsSet and the renamed disjoint constructors are new project code.
+-- See docs/design/formal-reflections.md for the declaration list and dependency order.
+
+-- 0. Raw data (constructor names are disjoint from each other and from the Foundation)
+data AuxCircle : Type 0 where
+  auxBase : AuxCircle
+  auxLoop : (i : 𝕀) → AuxCircle [i = 0 ↦ auxBase | i = 1 ↦ auxBase]
+
+data PropTrunc (A : Type 0) : Type 0 where
+  propInc    : A → PropTrunc A
+  propSquash : (x y : PropTrunc A) → (i : 𝕀) → PropTrunc A [i = 0 ↦ x | i = 1 ↦ y]
+
+data SetTrunc (A : Type 0) : Type 0 where
+  setInc   : A → SetTrunc A
+  setHub   : (AuxCircle → SetTrunc A) → SetTrunc A
+  setSpoke : (s : AuxCircle) → (f : AuxCircle → SetTrunc A) → (i : 𝕀) → SetTrunc A [i = 0 ↦ setHub f | i = 1 ↦ f s]
+
+-- 1. Dependent paths over propositions
+pathpOverProps : (B : 𝕀 → Type 0) (h : (i : 𝕀) → isProp (B i)) (b0 : B 0) (b1 : B 1) → PathP (i. B i) b0 b1
+pathpOverProps = λ B h b0 b1. ⟨i⟩ h i (coe 0 i (z. B z) b0) (coe 1 i (z. B z) b1) @ i
+
+pathpIsProp : (B : 𝕀 → Type 0) (setB : (i : 𝕀) → isSet (B i)) (b0 : B 0) (b1 : B 1) → isProp (PathP (i. B i) b0 b1)
+pathpIsProp = λ B setB b0 b1 u v.
+  let sq : PathP (i. Path (B i) (u @ i) (v @ i)) (⟨_⟩ b0) (⟨_⟩ b1)
+         = pathpOverProps (λ (i : 𝕀). Path (B i) (u @ i) (v @ i))
+                          (λ (i : 𝕀). setB i (u @ i) (v @ i)) (⟨_⟩ b0) (⟨_⟩ b1) in
+  ⟨k i⟩ (sq @ i) @ k
+
+-- 2. Proposition truncation
+propTruncIsProp : (A : Type 0) → isProp (PropTrunc A)
+propTruncIsProp = λ A x y. ⟨i⟩ propSquash A x y i
+
+propTruncElim : (A : Type 0) (P : PropTrunc A → Type 0) → ((x : PropTrunc A) → isProp (P x))
+              → ((a : A) → P (propInc a)) → (x : PropTrunc A) → P x
+propTruncElim = λ A P propP m x.
+  elim PropTrunc {0} A P m
+    (λ x hx y hy. pathpOverProps (λ (i : 𝕀). P (propSquash A x y i)) (λ (i : 𝕀). propP (propSquash A x y i)) hx hy) x
+
+propTruncRec : (A B : Type 0) → isProp B → (A → B) → PropTrunc A → B
+propTruncRec = λ A B pB g. propTruncElim A (λ _. B) (λ _. pB) g
+
+propTruncElimInc : (A : Type 0) (P : PropTrunc A → Type 0) (propP : (x : PropTrunc A) → isProp (P x))
+                 → (m : (a : A) → P (propInc a)) (a : A)
+                 → Path (P (propInc a)) (propTruncElim A P propP m (propInc a)) (m a)
+propTruncElimInc = λ A P propP m a. ⟨_⟩ m a
+
+propTruncRecInc : (A B : Type 0) (pB : isProp B) (g : A → B) (a : A)
+                → Path B (propTruncRec A B pB g (propInc a)) (g a)
+propTruncRecInc = λ A B pB g a. ⟨_⟩ g a
+
+propTruncRecSquash : (A B : Type 0) (pB : isProp B) (g : A → B) (x y : PropTrunc A) (i : 𝕀)
+                   → Path B (propTruncRec A B pB g (propSquash A x y i))
+                            (pathpOverProps (λ (j : 𝕀). B) (λ (j : 𝕀). pB) (propTruncRec A B pB g x) (propTruncRec A B pB g y) @ i)
+propTruncRecSquash = λ A B pB g x y (i : 𝕀). ⟨_⟩ propTruncRec A B pB g (propSquash A x y i)
+
+-- 3. Auxiliary circle: recursor and its computation on the base and on the loop
+auxCircleRec : (Q : Type 0) (z : Q) → Path Q z z → AuxCircle → Q
+auxCircleRec = λ Q z p s. elim AuxCircle {0} (λ _. Q) z (⟨k⟩ p @ k) s
+
+auxCircleRecBase : (Q : Type 0) (z : Q) (p : Path Q z z) → Path Q (auxCircleRec Q z p auxBase) z
+auxCircleRecBase = λ Q z p. ⟨_⟩ z
+
+auxCircleRecLoop : (Q : Type 0) (z : Q) (p : Path Q z z)
+                 → Path (Path Q z z) (pathApply AuxCircle Q (auxCircleRec Q z p) auxBase auxBase (⟨i⟩ auxLoop i)) p
+auxCircleRecLoop = λ Q z p. ⟨_⟩ p
+
+-- 4. Hub-and-spoke reasoning in any type T with a hub map h and spoke paths sp
+-- Every loop is null: naturality of the spoke homotopy (constant map at h f to f) along the circle loop, f = recursor of p.
+hubLoopNull : (T : Type 0) (h : (AuxCircle → T) → T)
+              (sp : (s : AuxCircle) (f : AuxCircle → T) → Path T (h f) (f s))
+              (z : T) (p : Path T z z) → Path (Path T z z) p (pathRefl T z)
+hubLoopNull = λ T h sp z p.
+  let f : AuxCircle → T = auxCircleRec T z p in
+  let s0 : Path T (h f) z = sp auxBase f in
+  let L : Path T z z = pathApply AuxCircle T f auxBase auxBase (⟨i⟩ auxLoop i) in
+  let K : Path T (h f) (h f) = pathApply AuxCircle T (λ _. h f) auxBase auxBase (⟨i⟩ auxLoop i) in
+  let e1 : Path (Path T (h f) z) (pathCompose T (h f) z z s0 L) (pathCompose T (h f) (h f) z K s0)
+         = pathNaturality AuxCircle T (λ _. h f) f (λ a. sp a f) auxBase auxBase (⟨i⟩ auxLoop i) in
+  let e2 : Path (Path T (h f) z) (pathCompose T (h f) (h f) z K s0) s0 = pathLeftUnit T (h f) z s0 in
+  let e3 : Path (Path T (h f) z) s0 (pathCompose T (h f) z z s0 (pathRefl T z))
+         = pathEqSym T (h f) z (pathCompose T (h f) z z s0 (pathRefl T z)) s0 (pathRightUnit T (h f) z s0) in
+  let e4 : Path (Path T (h f) z) (pathCompose T (h f) z z s0 L) (pathCompose T (h f) z z s0 (pathRefl T z))
+         = pathEqTrans T (h f) z (pathCompose T (h f) z z s0 L) s0 (pathCompose T (h f) z z s0 (pathRefl T z))
+             (pathEqTrans T (h f) z (pathCompose T (h f) z z s0 L) (pathCompose T (h f) (h f) z K s0) s0 e1 e2) e3 in
+  let e5 : Path (Path T z z) (pathCompose T z (h f) z (pathInverse T (h f) z s0) (pathCompose T (h f) z z s0 L))
+                             (pathCompose T z (h f) z (pathInverse T (h f) z s0) (pathCompose T (h f) z z s0 (pathRefl T z)))
+         = composeCongRight T z (h f) z (pathInverse T (h f) z s0) (pathCompose T (h f) z z s0 L) (pathCompose T (h f) z z s0 (pathRefl T z)) e4 in
+  let u1 : Path (Path T z z) (pathCompose T z (h f) z (pathInverse T (h f) z s0) (pathCompose T (h f) z z s0 L)) L
+         = pathUncomposeLeft T (h f) z z s0 L in
+  let u2 : Path (Path T z z) (pathCompose T z (h f) z (pathInverse T (h f) z s0) (pathCompose T (h f) z z s0 (pathRefl T z))) (pathRefl T z)
+         = pathUncomposeLeft T (h f) z z s0 (pathRefl T z) in
+  let LnullR : Path (Path T z z) L (pathRefl T z)
+         = pathEqTrans T z z L (pathCompose T z (h f) z (pathInverse T (h f) z s0) (pathCompose T (h f) z z s0 L))
+             (pathRefl T z)
+             (pathEqSym T z z (pathCompose T z (h f) z (pathInverse T (h f) z s0) (pathCompose T (h f) z z s0 L)) L u1)
+             (pathEqTrans T z z (pathCompose T z (h f) z (pathInverse T (h f) z s0) (pathCompose T (h f) z z s0 L))
+                (pathCompose T z (h f) z (pathInverse T (h f) z s0) (pathCompose T (h f) z z s0 (pathRefl T z)))
+                (pathRefl T z) e5 u2) in
+  pathEqTrans T z z p L (pathRefl T z) (pathEqSym T z z L p (auxCircleRecLoop T z p)) LnullR
+
+-- Null loops give a set: p = p . refl = p . (q^-1 . q) = (p . q^-1) . q = refl . q = q
+nullLoopsToSet : (T : Type 0) → ((z : T) (p : Path T z z) → Path (Path T z z) p (pathRefl T z)) → isSet T
+nullLoopsToSet = λ T n x y p q.
+  let l : Path T x x = pathCompose T x y x p (pathInverse T x y q) in
+  let X1 : Path T x y = pathCompose T x y y p (pathRefl T y) in
+  let X2 : Path T x y = pathCompose T x y y p (pathCompose T y x y (pathInverse T x y q) q) in
+  let X3 : Path T x y = pathCompose T x x y l q in
+  let X4 : Path T x y = pathCompose T x x y (pathRefl T x) q in
+  let c1 : Path (Path T x y) X1 p = pathRightUnit T x y p in
+  let a1 : Path (Path T x y) X2 X1
+         = composeCongRight T x y y p (pathCompose T y x y (pathInverse T x y q) q) (pathRefl T y) (pathInverseLeft T x y q) in
+  let a2 : Path (Path T x y) X3 X2 = pathAssoc T x y x y p (pathInverse T x y q) q in
+  let a3 : Path (Path T x y) X3 X4 = composeCongLeft T x x y l (pathRefl T x) q (n x l) in
+  let a4 : Path (Path T x y) X4 q = pathLeftUnit T x y q in
+  let b1 : Path (Path T x y) p X1 = pathEqSym T x y X1 p c1 in
+  let b2 : Path (Path T x y) p X2 = pathEqTrans T x y p X1 X2 b1 (pathEqSym T x y X2 X1 a1) in
+  let b3 : Path (Path T x y) p X3 = pathEqTrans T x y p X2 X3 b2 (pathEqSym T x y X3 X2 a2) in
+  let b4 : Path (Path T x y) p X4 = pathEqTrans T x y p X3 X4 b3 a3 in
+  pathEqTrans T x y p X4 q b4 a4
+
+hubSpokeIsSet : (T : Type 0) (h : (AuxCircle → T) → T)
+                (sp : (s : AuxCircle) (f : AuxCircle → T) → Path T (h f) (f s)) → isSet T
+hubSpokeIsSet = λ T h sp. nullLoopsToSet T (hubLoopNull T h sp)
+
+-- 5. Set truncation
+setTruncIsSet : (A : Type 0) → isSet (SetTrunc A)
+setTruncIsSet = λ A. hubSpokeIsSet (SetTrunc A) (λ f. setHub f) (λ s f. ⟨i⟩ setSpoke A s f i)
+
+-- Dependent elimination into sets: methods built once, generically, then instantiated at the raw SetTrunc.
+-- The hub method transports the base value back along the base spoke.
+hubMethod : (T : Type 0) (h : (AuxCircle → T) → T)
+            (sp : (s : AuxCircle) (f : AuxCircle → T) → Path T (h f) (f s))
+            (P : T → Type 0) (f : AuxCircle → T) (u : (s : AuxCircle) → P (f s)) → P (h f)
+hubMethod = λ T h sp P f u. coe 1 0 (i. P (sp auxBase f @ i)) (u auxBase)
+
+-- Q s := PathP over the spoke from the hub value to u s; each Q s is a proposition (fibers are sets).
+-- The base inhabitant q0 is the transport filler, not obtained from propositionality.
+spokeMethod : (T : Type 0) (h : (AuxCircle → T) → T)
+              (sp : (s : AuxCircle) (f : AuxCircle → T) → Path T (h f) (f s))
+              (P : T → Type 0) (setP : (x : T) → isSet (P x))
+              (s : AuxCircle) (f : AuxCircle → T) (u : (t : AuxCircle) → P (f t))
+              → PathP (i. P (sp s f @ i)) (hubMethod T h sp P f u) (u s)
+spokeMethod = λ T h sp P setP s f u.
+  let Q : AuxCircle → Type 0 = λ t. PathP (i. P (sp t f @ i)) (hubMethod T h sp P f u) (u t) in
+  let propQ : (t : AuxCircle) → isProp (Q t)
+            = λ t. pathpIsProp (λ (i : 𝕀). P (sp t f @ i)) (λ (i : 𝕀). setP (sp t f @ i)) (hubMethod T h sp P f u) (u t) in
+  let q0 : Q auxBase = ⟨i⟩ coe 1 i (j. P (sp auxBase f @ j)) (u auxBase) in
+  let qloop : PathP (k. Q (auxLoop k)) q0 q0
+            = pathpOverProps (λ (k : 𝕀). Q (auxLoop k)) (λ (k : 𝕀). propQ (auxLoop k)) q0 q0 in
+  elim AuxCircle {0} Q q0 qloop s
+
+setTruncElim : (A : Type 0) (P : SetTrunc A → Type 0) → ((x : SetTrunc A) → isSet (P x))
+             → ((a : A) → P (setInc a)) → (x : SetTrunc A) → P x
+setTruncElim = λ A P setP m x.
+  elim SetTrunc {0} A P m
+    (hubMethod (SetTrunc A) (λ f. setHub f) (λ s f. ⟨i⟩ setSpoke A s f i) P)
+    (spokeMethod (SetTrunc A) (λ f. setHub f) (λ s f. ⟨i⟩ setSpoke A s f i) P setP) x
+
+setTruncRec : (A B : Type 0) → isSet B → (A → B) → SetTrunc A → B
+setTruncRec = λ A B setB g. setTruncElim A (λ _. B) (λ _. setB) g
+
+setTruncElimInc : (A : Type 0) (P : SetTrunc A → Type 0) (setP : (x : SetTrunc A) → isSet (P x))
+                → (m : (a : A) → P (setInc a)) (a : A)
+                → Path (P (setInc a)) (setTruncElim A P setP m (setInc a)) (m a)
+setTruncElimInc = λ A P setP m a. ⟨_⟩ m a
+
+setTruncRecInc : (A B : Type 0) (setB : isSet B) (g : A → B) (a : A)
+               → Path B (setTruncRec A B setB g (setInc a)) (g a)
+setTruncRecInc = λ A B setB g a. ⟨_⟩ g a
+
+setTruncElimHub : (A : Type 0) (P : SetTrunc A → Type 0) (setP : (x : SetTrunc A) → isSet (P x))
+                → (m : (a : A) → P (setInc a)) (f : AuxCircle → SetTrunc A)
+                → Path (P (setHub f)) (setTruncElim A P setP m (setHub f))
+                                      (coe 1 0 (i. P (setSpoke A auxBase f i)) (setTruncElim A P setP m (f auxBase)))
+setTruncElimHub = λ A P setP m f. ⟨_⟩ setTruncElim A P setP m (setHub f)
+
+setTruncElimSpoke : (A : Type 0) (P : SetTrunc A → Type 0) (setP : (x : SetTrunc A) → isSet (P x))
+                  → (m : (a : A) → P (setInc a)) (s : AuxCircle) (f : AuxCircle → SetTrunc A) (i : 𝕀)
+                  → Path (P (setSpoke A s f i)) (setTruncElim A P setP m (setSpoke A s f i))
+                         (spokeMethod (SetTrunc A) (λ g. setHub g) (λ t g. ⟨j⟩ setSpoke A t g j) P setP s f (λ t. setTruncElim A P setP m (f t)) @ i)
+setTruncElimSpoke = λ A P setP m s f (i : 𝕀). ⟨_⟩ setTruncElim A P setP m (setSpoke A s f i)
