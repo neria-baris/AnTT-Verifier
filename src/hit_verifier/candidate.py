@@ -25,6 +25,12 @@ TAG.2: /(?:raw|prop|set|groupoid)(?![A-Za-z0-9_])/
 NAME: /(?!hit\b|v1\b|raw\b|prop\b|set\b|groupoid\b|point\b|edge\b|square\b|id\b|export\b)[A-Za-z][A-Za-z0-9_]*/
 %ignore /[ \t\r\n]+/
 """
+# Protocol "Normative precedence": a valid unsupported version or tag is UNSUPPORTED before
+# the content is interpreted as v1 data, so the header is read before the grammar runs.
+_HEADER = re.compile(
+    r"[ \t\r\n]*hit[ \t\r\n]+(v[0-9]+)(?![A-Za-z0-9_])"
+    r"(?:[ \t\r\n]+(groupoid)(?![A-Za-z0-9_]))?"
+)
 _PARSER = Lark(_GRAMMAR, parser="lalr", lexer="basic", propagate_positions=True)
 
 
@@ -34,13 +40,14 @@ def parse_candidate(source: bytes) -> Syntax:
         raise Failure("UNSUPPORTED", "parse", "candidate_too_large")
     try:
         text = source.decode("ascii")
+        header = _HEADER.match(text)
+        if header is not None and (header[1] != "v1" or header[2] is not None):
+            raise Failure("UNSUPPORTED", "parse", "candidate_version_or_tag")
         tree = _PARSER.parse(text)  # pyright: ignore[reportUnknownMemberType]
     except (UnicodeDecodeError, UnexpectedInput) as error:
         offset = error.start if isinstance(error, UnicodeDecodeError) else error.pos_in_stream
         raise Failure("INVALID_SYNTAX", "parse", f"candidate_offset_{offset}") from error
-    version, tag, *declarations = tree.children
-    if str(version) != "v1" or str(tag) == "groupoid":
-        raise Failure("UNSUPPORTED", "parse", "candidate_version_or_tag")
+    _version, tag, *declarations = tree.children
     result: list[Declaration] = []
     for declaration in declarations:
         assert isinstance(declaration, Tree)

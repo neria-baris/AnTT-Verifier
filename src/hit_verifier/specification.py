@@ -20,6 +20,7 @@ from .types import Declaration, Diagram, Failure, Mark, Problem, Side, Specifica
 _NAME = re.compile(
     r"(?!hit\b|v1\b|raw\b|prop\b|set\b|groupoid\b|point\b|edge\b|square\b|id\b|export\b)[A-Za-z][A-Za-z0-9_]{0,31}\Z"
 )
+_DIGEST = re.compile(r"[0-9a-f]{64}")
 
 
 class _SpecificationInput(BaseModel):
@@ -76,13 +77,20 @@ def load_specification(source: bytes) -> Specification:
         )
     except (UnicodeDecodeError, ValueError, RecursionError) as error:
         raise Failure("INVALID_SYNTAX", "spec", "invalid_json_or_schema") from error
+    # Owner decision D1: the version, groupoid tag and initiality mode are read before the rest
+    # is interpreted as v1 data (protocol "Normative precedence").
+    if isinstance(raw, dict):
+        fields = cast(dict[str, Any], raw)
+        version = fields.get("v")
+        if type(version) is int and (
+            version != 1 or fields.get("tag") == "groupoid" or fields.get("mode") == "initiality"
+        ):
+            raise Failure("UNSUPPORTED", "spec", "version_mode_or_tag")
     try:
         data = _SpecificationInput.model_validate(raw)
     except ValidationError as error:
         # Only a genuine schema violation is malformed input; any other fault stays internal.
         raise Failure("INVALID_SYNTAX", "spec", "invalid_json_or_schema") from error
-    if data.v != 1 or data.mode == "initiality" or data.tag == "groupoid":
-        raise Failure("UNSUPPORTED", "spec", "version_mode_or_tag")
     if data.mode != "equivalence" or data.tag not in ("raw", "prop", "set"):
         raise Failure("INVALID_SYNTAX", "spec", "invalid_mode_or_tag")
     if any(
@@ -145,6 +153,12 @@ def load_specification(source: bytes) -> Specification:
 
 def bind_public_interface(spec: Specification, candidate: Diagram) -> Problem:
     """Check total exports, dimensions and every public boundary against the sealed spec."""
+    if (
+        type(spec) is not Specification
+        or type(spec.digest) is not str
+        or not _DIGEST.fullmatch(spec.digest)
+    ):
+        raise Failure("INTERNAL_ERROR", "bind", "invalid_internal_digest")
     for diagram in (spec.reference, candidate):
         if (
             type(diagram) is not Diagram

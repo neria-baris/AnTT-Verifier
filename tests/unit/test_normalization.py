@@ -20,6 +20,11 @@
 # tests.unit.test_normalization.test_c9_ten_thousand_bounded_inputs_give_typed_results() -> None | C9: 10000 seeded arbitrary byte strings through parse and normalize; typed result only.
 # tests.unit.test_normalization.test_c10_cycles_between_edges_are_legal_and_all_edges_are_retained() -> None | C10: one loop, and two oppositely directed edges between distinct points.
 # tests.unit.test_normalization.test_c11_shape_budget_precedes_duplicate_check() -> None | C11: 65 points whose second binding duplicates the first give UNSUPPORTED at bind.
+# tests.unit.test_normalization._duplicate_beyond_budget(kind: str, budget: int) -> tuple[str, str] | A file one declaration over `budget` whose second binding duplicates the first, and a control.
+# tests.unit.test_normalization._duplicate_beyond_budget.<locals>.make(n: int) -> str | Undocumented
+# tests.unit.test_normalization.test_c11_edge_and_square_budgets_precede_duplicate_check(kind: str, budget: int) -> None | C11: 129 edges (65 squares) whose second binding duplicates the first are UNSUPPORTED.
+# tests.unit.test_normalization.test_c2_failure_reason_is_the_stable_token(body: str, reason: str) -> None | C2: each ill-sorted or duplicate binding fails for its own reason, with its offset.
+# tests.unit.test_normalization.test_render_normal_form_bytes_are_canonical() -> None | Canonical bytes of the normal form: indexed private names, exports by dimension then name.
 # END FUNCTION INDEX
 import random
 from typing import Literal, cast
@@ -199,12 +204,10 @@ def test_c4_equal_boundary_squares_stay_separate() -> None:
     assert [(m.name, m.index) for m in diagram.marks] == [("first", 0), ("second", 1)]
 
 
-_FRESH = st.from_regex(r"[a-z][a-z0-9]{0,8}", fullmatch=True).filter(
-    lambda n: (
-        n
-        not in {"hit", "raw", "prop", "set", "id", "edge", "point", "square", "export", "groupoid"}
-    )
+_RESERVED = frozenset(
+    {"hit", "v1", "raw", "prop", "set", "groupoid", "point", "edge", "square", "id", "export"}
 )
+_FRESH = st.from_regex(r"[a-z][a-z0-9]{0,8}", fullmatch=True).filter(lambda n: n not in _RESERVED)
 
 
 @settings(max_examples=100, deadline=None)
@@ -333,3 +336,66 @@ def test_c11_shape_budget_precedes_duplicate_check() -> None:
     # Edge and square budgets also precede an undefined reference in the same file.
     edges = "point a; " + "".join(f"edge e{n} : a -> missing; " for n in range(129))
     assert _bind_failure(f"hit v1 raw {{ {edges} }}").args == ("UNSUPPORTED", "bind", "shape_limit")
+
+
+def _duplicate_beyond_budget(kind: str, budget: int) -> tuple[str, str]:
+    """A file one declaration over `budget` whose second binding duplicates the first, and a control."""
+
+    def make(n: int) -> str:
+        if kind == "edge":
+            return f"edge e{n} : a -> a; "
+        return f"square s{n} : id(a), id(a), id(a), id(a); "
+
+    names = [0, 0, *range(2, budget + 1)]
+    over = "hit v1 raw { point a; " + "".join(make(n) for n in names) + "}"
+    control = "hit v1 raw { point a; " + "".join(make(n) for n in names[:budget]) + "}"
+    return over, control
+
+
+@pytest.mark.parametrize(("kind", "budget"), [("edge", 128), ("square", 64)])
+def test_c11_edge_and_square_budgets_precede_duplicate_check(kind: str, budget: int) -> None:
+    """C11: 129 edges (65 squares) whose second binding duplicates the first are UNSUPPORTED."""
+    over, control = _duplicate_beyond_budget(kind, budget)
+    assert over.count(f"{kind} ") == budget + 1
+    assert _bind_failure(over).args == ("UNSUPPORTED", "bind", "shape_limit")
+    # Control: the same duplicate within the budget is an ordinary duplicate binding.
+    failure = _bind_failure(control)
+    assert failure.args[:2] == ("INVALID_TYPE", "bind")
+    assert str(failure.args[2]).startswith("duplicate_offset_")
+
+
+@pytest.mark.parametrize(
+    ("body", "reason"),
+    [
+        ("point a; edge a : a -> a;", "duplicate_offset_22"),
+        ("point a; square a : id(a), id(a), id(a), id(a);", "duplicate_offset_22"),
+        ("point a; edge e : a -> a; square a : e, e, e, e;", "duplicate_offset_39"),
+        ("edge e : a -> a;", "missing_point"),
+        ("point a; square s : id(a), id(a), id(a), id(missing);", "reference_offset_22"),
+        ("point a; edge e : a -> a; edge f : a -> e;", "reference_offset_39"),
+        ("point a; edge e : a -> a; export x = ghost;", "reference_offset_39"),
+    ],
+)
+def test_c2_failure_reason_is_the_stable_token(body: str, reason: str) -> None:
+    """C2: each ill-sorted or duplicate binding fails for its own reason, with its offset."""
+    assert _bind_failure(f"hit v1 raw {{ {body} }}").args == ("INVALID_TYPE", "bind", reason)
+
+
+def test_render_normal_form_bytes_are_canonical() -> None:
+    """Canonical bytes of the normal form: indexed private names, exports by dimension then name."""
+    diagram = _normalize(
+        "hit v1 set { point b; point a; edge e : a -> b; "
+        "square s : id(a), id(b), e, e; export z = s; export y = e; export w = b; export v = a; }"
+    )
+    assert render_normal_form(diagram) == (
+        b"hit v1 set {\n"
+        b"point p0;\n"
+        b"point p1;\n"
+        b"edge e0 : p1 -> p0;\n"
+        b"square s0 : id(p1), id(p0), e0, e0;\n"
+        b"export v = p1;\n"
+        b"export w = p0;\n"
+        b"export y = e0;\n"
+        b"export z = s0;\n"
+        b"}\n"
+    )

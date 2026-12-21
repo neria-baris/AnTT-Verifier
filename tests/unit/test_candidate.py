@@ -20,6 +20,8 @@
 # tests.unit.test_candidate._no_runtime(profile: Profile) -> None | Frontend-only substitute for runtime authentication (cannot issue evidence).
 # tests.unit.test_candidate.test_b9_bind_boundary_counts_before_duplicate_resolution_with_frontend_runtime(monkeypatch: pytest.MonkeyPatch) -> None | B9, parse and bind part: 64013 bytes admitted; bind gives UNSUPPORTED before duplicates.
 # tests.unit.test_candidate.test_b10_future_header_version_versus_private_v2_versus_private_v1() -> None | B10: header v2 is UNSUPPORTED, private name v2 is legal, private name v1 is INVALID_SYNTAX.
+# tests.unit.test_candidate.test_candidate_size_boundary_is_65536() -> None | Admission limit: 65536 bytes are parsed, 65537 are UNSUPPORTED (candidate_too_large).
+# tests.unit.test_candidate.test_render_candidate_bytes_are_canonical() -> None | Canonical spelling byte for byte: spacing around ':', '->', ',', '=' and the LF layout.
 # END FUNCTION INDEX
 from hashlib import sha256
 
@@ -340,6 +342,31 @@ def test_b10_future_header_version_versus_private_v2_versus_private_v1() -> None
     with pytest.raises(Failure) as future:
         parse_candidate(b"hit v2 raw { point p; }")
     assert future.value.args[:2] == ("UNSUPPORTED", "parse")
+    # Owner decision D1 (2026-12-21): the header is read before the content is interpreted as v1.
+    for source in (
+        b"hit v2 raw { weird }",
+        b"hit v2 raw { weird 1 2 3 }",
+        b"hit v2 bogus",
+        b"hit v3 raw {",
+        b"hit v01 raw { point p; }",
+        b"hit v1 groupoid { weird }",
+        b"hit v1 groupoid",
+        b"  hit\tv1\ngroupoid { point p; }",
+    ):
+        with pytest.raises(Failure) as unsupported:
+            parse_candidate(source)
+        assert unsupported.value.args == ("UNSUPPORTED", "parse", "candidate_version_or_tag"), (
+            source
+        )
+    # Controls: the same bodies under a v1 header with a supported tag are malformed.
+    _invalid_syntax(b"hit v1 raw { weird }")
+    _invalid_syntax(b"hit v1 raw { weird 1 2 3 }")
+    _invalid_syntax(b"hit v1 bogus { point p; }")
+    _invalid_syntax(b"hit v1 groupoid_x { point p; }")
+    _invalid_syntax(b"hit vx raw { point p; }")
+    _invalid_syntax(b"hit v2raw { point p; }")
+    _invalid_syntax(b"hit v1 raw { point p; } hit v2 raw")
+    _invalid_syntax(b"hit v2 raw { \xff }")
     assert _records(b"hit v1 raw { point v2; }") == [("point", "v2", (), 13)]
     _invalid_syntax(b"hit v1 raw { point v1; }")
     # v2 is a legal name in every name position; v1 is reserved in every one.
@@ -349,3 +376,27 @@ def test_b10_future_header_version_versus_private_v2_versus_private_v1() -> None
     ]
     for template in ("edge {n} : a -> a;", "edge e : {n} -> a;", "export x = {n};"):
         _invalid_syntax(f"hit v1 raw {{ {template.format(n='v1')} }}".encode())
+
+
+def test_candidate_size_boundary_is_65536() -> None:
+    """Admission limit: 65536 bytes are parsed, 65537 are UNSUPPORTED (candidate_too_large)."""
+    base = b"hit v1 raw { point p; }"
+    assert len(parse_candidate(base + b" " * (65536 - len(base))).declarations) == 1
+    for source in (base + b" " * (65537 - len(base)), b"\xff" * 65537):
+        with pytest.raises(Failure) as error:
+            parse_candidate(source)
+        assert error.value.args == ("UNSUPPORTED", "parse", "candidate_too_large")
+
+
+def test_render_candidate_bytes_are_canonical() -> None:
+    """Canonical spelling byte for byte: spacing around ':', '->', ',', '=' and the LF layout."""
+    source = b"hit v1 prop{point rawX;edge e:rawX->rawX;square s:e,id( rawX ),e,e;export x=e;}"
+    assert render_candidate(parse_candidate(source)) == (
+        b"hit v1 prop {\n"
+        b"point rawX;\n"
+        b"edge e : rawX -> rawX;\n"
+        b"square s : e, id(rawX), e, e;\n"
+        b"export x = e;\n"
+        b"}\n"
+    )
+    assert render_candidate(Syntax("set", ())) == b"hit v1 set {\n}\n"
