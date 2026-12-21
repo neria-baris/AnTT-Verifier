@@ -1,0 +1,483 @@
+-- Formal Separation and raw library (task 14, layout item 5 and the recipe rows rename, singleton, circle-set, torus-pair,
+-- circle-sphere). Checked after formal/foundation.core.antt, formal/reflections.core.antt, formal/markings.core.antt and
+-- formal/finite.core.antt as one ordered unit. No imports, axioms, postulates, holes or native extensions; no univalence axiom:
+-- paths in the universe come from the kernel V type (ua e := <i> V i A B e, prelude Prim.Equiv), see docs/design/formal-separation.md.
+-- Project code (authored for this project). The dependent square lemma follows the README paragraph (pathpIsProp, pathpOverProps).
+-- Development evidence under the owner's development exception (task 14); closing still needs V3.
+-- See docs/design/formal-separation.md for the declaration list and dependency order.
+
+-- 1. Transport algebra
+transportAtRefl : (A : Type 0) (P : A → Type 0) (x : A) (u : P x)
+  → Path (P x) (pathTransport A P x x (pathRefl A x) u) u
+transportAtRefl = λ A P x u. ⟨i⟩ coe i 1 (_. P x) u
+
+transportCongPath : (A : Type 0) (P : A → Type 0) (x y : A) (p q : Path A x y)
+  → Path (Path A x y) p q → (u : P x)
+  → Path (P y) (pathTransport A P x y p u) (pathTransport A P x y q u)
+transportCongPath = λ A P x y p q h u. pathApply (Path A x y) (P y) (λ r. pathTransport A P x y r u) p q h
+
+transportCompose : (A : Type 0) (P : A → Type 0) (x y z : A) (p : Path A x y) (q : Path A y z) (u : P x)
+  → Path (P z) (pathTransport A P x z (pathCompose A x y z p q) u) (pathTransport A P y z q (pathTransport A P x y p u))
+transportCompose = λ A P x y z p q u.
+  pathInduction A y
+    (λ w r. Path (P w) (pathTransport A P x w (pathCompose A x y w p r) u) (pathTransport A P y w r (pathTransport A P x y p u)))
+    (pathCompose (P y) (pathTransport A P x y (pathCompose A x y y p (pathRefl A y)) u) (pathTransport A P x y p u) (pathTransport A P y y (pathRefl A y) (pathTransport A P x y p u))
+       (transportCongPath A P x y (pathCompose A x y y p (pathRefl A y)) p (pathRightUnit A x y p) u)
+       (pathInverse (P y) (pathTransport A P y y (pathRefl A y) (pathTransport A P x y p u)) (pathTransport A P x y p u) (transportAtRefl A P y (pathTransport A P x y p u))))
+    z q
+
+loopTransportNotRefl : (C : Type 0) (b : C) (l : Path C b b) (F : C → Type 0) (a : F b)
+  → (Path (F b) (pathTransport C F b b l a) a → Empty)
+  → Path (Path C b b) l (pathRefl C b) → Empty
+loopTransportNotRefl = λ C b l F a nz h.
+  nz (pathCompose (F b) (pathTransport C F b b l a) (pathTransport C F b b (pathRefl C b) a) a
+        (transportCongPath C F b b l (pathRefl C b) h a) (transportAtRefl C F b a))
+
+-- equal composites of two loops force commuting transports
+transportsCommute : (C : Type 0) (b : C) (α β : Path C b b) (F : C → Type 0) (a : F b)
+  → Path (Path C b b) (pathCompose C b b b α β) (pathCompose C b b b β α)
+  → Path (F b) (pathTransport C F b b β (pathTransport C F b b α a)) (pathTransport C F b b α (pathTransport C F b b β a))
+transportsCommute = λ C b α β F a h.
+  pathCompose (F b) (pathTransport C F b b β (pathTransport C F b b α a)) (pathTransport C F b b (pathCompose C b b b α β) a) (pathTransport C F b b α (pathTransport C F b b β a))
+    (pathInverse (F b) (pathTransport C F b b (pathCompose C b b b α β) a) (pathTransport C F b b β (pathTransport C F b b α a)) (transportCompose C F b b b α β a))
+    (pathCompose (F b) (pathTransport C F b b (pathCompose C b b b α β) a) (pathTransport C F b b (pathCompose C b b b β α) a) (pathTransport C F b b α (pathTransport C F b b β a))
+       (transportCongPath C F b b (pathCompose C b b b α β) (pathCompose C b b b β α) h a)
+       (transportCompose C F b b b β α a))
+
+-- 2. Univalence of permutations (kernel V type; Prim.Equiv from the named equivalence)
+uaPerm : (A : Type 0) → Permutation A → Path (Type 0) A A
+uaPerm = λ A p. ⟨i⟩ V i A A (namedEquivToPrim A A p.forward (permutationEquivalence A p).isEquivalence)
+
+uaPermForward : (A : Type 0) (p : Permutation A) (a : A) → Path A (coe 0 1 (i. uaPerm A p @ i) a) (p.forward a)
+uaPermForward = λ A p a. ⟨i⟩ coe i 1 (_. A) (p.forward a)
+
+-- 3. Squares with opposite sides equal force commuting loops
+composeCong2 : (A : Type 0) (x : A) (α α' β β' : Path A x x)
+  → Path (Path A x x) α α' → Path (Path A x x) β β'
+  → Path (Path A x x) (pathCompose A x x x α β) (pathCompose A x x x α' β')
+composeCong2 = λ A x α α' β β' pa pb.
+  pathEqTrans A x x (pathCompose A x x x α β) (pathCompose A x x x α' β) (pathCompose A x x x α' β')
+    (composeCongLeft A x x x α α' β pa) (composeCongRight A x x x α' β β' pb)
+
+loopSquareCommute : (T : Type 0) (x y : T) (β : Path T x y) (αx : Path T x x) (αy : Path T y y)
+  → PathP (j. Path T (β @ j) (β @ j)) αx αy
+  → Path (Path T x y) (pathCompose T x x y αx β) (pathCompose T x y y β αy)
+loopSquareCommute = λ T x y β αx αy s.
+  (pathInduction T x
+    (λ w r. (αw : Path T w w) → PathP (j. Path T (r @ j) (r @ j)) αx αw
+            → Path (Path T x w) (pathCompose T x x w αx r) (pathCompose T x w w r αw))
+    (λ αw sw.
+       pathEqTrans T x x (pathCompose T x x x αx (pathRefl T x)) αx (pathCompose T x x x (pathRefl T x) αw)
+         (pathRightUnit T x x αx)
+         (pathEqTrans T x x αx αw (pathCompose T x x x (pathRefl T x) αw) sw
+            (pathEqSym T x x (pathCompose T x x x (pathRefl T x) αw) αw (pathLeftUnit T x x αw))))
+    y β) αy s
+
+squareCommutes : (T : Type 0) (x : T) (α β : Path T x x)
+  → Ext (i j. T) [i = 0 ↦ β @ j | i = 1 ↦ β @ j | j = 0 ↦ α @ i | j = 1 ↦ α @ i]
+  → Path (Path T x x) (pathCompose T x x x α β) (pathCompose T x x x β α)
+squareCommutes = λ T x α β s. loopSquareCommute T x x β α α (⟨j⟩ ⟨i⟩ s @ i j)
+
+-- commutation survives the single record path: a path P : x = x' with PathP-corresponding loops
+conjugateCommutation : (X : Type 0) (x x' : X) (P : Path X x x') (α β : Path X x x) (α' β' : Path X x' x')
+  → PathP (i. Path X (P @ i) (P @ i)) α α' → PathP (i. Path X (P @ i) (P @ i)) β β'
+  → Path (Path X x x) (pathCompose X x x x α β) (pathCompose X x x x β α)
+  → Path (Path X x' x') (pathCompose X x' x' x' α' β') (pathCompose X x' x' x' β' α')
+conjugateCommutation = λ X x x' P α β α' β' pa pb c.
+  (pathInduction X x
+    (λ w r. (a2 b2 : Path X w w) → PathP (i. Path X (r @ i) (r @ i)) α a2 → PathP (i. Path X (r @ i) (r @ i)) β b2
+            → Path (Path X w w) (pathCompose X w w w a2 b2) (pathCompose X w w w b2 a2))
+    (λ a2 b2 qa qb.
+       pathEqTrans X x x (pathCompose X x x x a2 b2) (pathCompose X x x x α β) (pathCompose X x x x b2 a2)
+         (pathEqSym X x x (pathCompose X x x x α β) (pathCompose X x x x a2 b2) (composeCong2 X x α a2 β b2 qa qb))
+         (pathEqTrans X x x (pathCompose X x x x α β) (pathCompose X x x x β α) (pathCompose X x x x b2 a2)
+            c (composeCong2 X x β b2 α a2 qb qa)))
+    x' P) α' β' pa pb
+
+-- 4. Concrete permutations (numerals: Fin 2 = Option (Option Empty), Fin 3 = Option (Fin 2))
+f2a : Fin nat2
+f2a = finFirst nat1
+
+f2b : Fin nat2
+f2b = finNext nat1 (finFirst natZero)
+
+f3a : Fin nat3
+f3a = finFirst nat2
+
+f3b : Fin nat3
+f3b = finNext nat2 f2a
+
+f3c : Fin nat3
+f3c = finNext nat2 f2b
+
+swap2 : Permutation (Fin nat2)
+swap2 = finTransposition nat2 f2a f2b
+
+-- (a b) and (b c) on Fin 3
+swap3a : Permutation (Fin nat3)
+swap3a = finTransposition nat3 f3a f3b
+
+swap3b : Permutation (Fin nat3)
+swap3b = finTransposition nat3 f3b f3c
+
+swap2Forward : Path (Fin nat2) (swap2.forward f2a) f2b
+swap2Forward = ⟨_⟩ f2b
+
+swap3aForward : Path (Fin nat3) (swap3a.forward f3a) f3b
+swap3aForward = ⟨_⟩ f3b
+
+swap3bForward : Path (Fin nat3) (swap3b.forward f3b) f3c
+swap3bForward = ⟨_⟩ f3c
+
+swap3bFixesFirst : Path (Fin nat3) (swap3b.forward f3a) f3a
+swap3bFixesFirst = ⟨_⟩ f3a
+
+-- transport along the univalence paths computes (judgmentally on numerals)
+uaSwap2Transport : Path (Fin nat2) (coe 0 1 (i. uaPerm (Fin nat2) swap2 @ i) f2a) f2b
+uaSwap2Transport = ⟨_⟩ f2b
+
+uaSwap3aTransport : Path (Fin nat3) (coe 0 1 (i. uaPerm (Fin nat3) swap3a @ i) f3a) f3b
+uaSwap3aTransport = ⟨_⟩ f3b
+
+uaSwap3bTransport : Path (Fin nat3) (coe 0 1 (i. uaPerm (Fin nat3) swap3b @ i) f3b) f3c
+uaSwap3bTransport = ⟨_⟩ f3c
+
+-- 5. Circle and the Fin 2 monodromy
+data SCircle : Type 0 where
+  scBase : SCircle
+  scLoop : (i : 𝕀) → SCircle [i = 0 ↦ scBase | i = 1 ↦ scBase]
+
+circleFam : SCircle → Type 0
+circleFam = λ x. elim SCircle {1} (λ _. Type 0) (Fin nat2) (⟨k⟩ uaPerm (Fin nat2) swap2 @ k) x
+
+circleLoop : Path SCircle scBase scBase
+circleLoop = ⟨i⟩ scLoop i
+
+circleLoopTransport : Path (Fin nat2) (pathTransport SCircle circleFam scBase scBase circleLoop f2a) f2b
+circleLoopTransport = ⟨_⟩ f2b
+
+circleLoopNotRefl : Path (Path SCircle scBase scBase) circleLoop (pathRefl SCircle scBase) → Empty
+circleLoopNotRefl = loopTransportNotRefl SCircle scBase circleLoop circleFam f2a
+  (λ h. finNextNotFirst nat1 (finFirst natZero)
+          (pathCompose (Fin nat2) f2b (pathTransport SCircle circleFam scBase scBase circleLoop f2a) f2a
+             (pathInverse (Fin nat2) (pathTransport SCircle circleFam scBase scBase circleLoop f2a) f2b circleLoopTransport) h))
+
+circleNotSet : isSet SCircle → Empty
+circleNotSet = λ s. circleLoopNotRefl (s scBase scBase circleLoop (pathRefl SCircle scBase))
+
+-- recipe circle-set: no equivalence from the raw circle to its set truncation
+circleNotEquivSetTrunc : (f : SCircle → SetTrunc SCircle) → IsEquiv SCircle (SetTrunc SCircle) f → Empty
+circleNotEquivSetTrunc = λ f e. circleNotSet (setInvariantUnderEquivalence SCircle (SetTrunc SCircle) f e (setTruncIsSet SCircle))
+
+-- 6. Bouquet of two loops with the Fin 3 family
+data SBouquet : Type 0 where
+  sbPoint : SBouquet
+  sbA : (i : 𝕀) → SBouquet [i = 0 ↦ sbPoint | i = 1 ↦ sbPoint]
+  sbB : (i : 𝕀) → SBouquet [i = 0 ↦ sbPoint | i = 1 ↦ sbPoint]
+
+bouquetFam : SBouquet → Type 0
+bouquetFam = λ x. elim SBouquet {1} (λ _. Type 0) (Fin nat3) (⟨k⟩ uaPerm (Fin nat3) swap3a @ k) (⟨k⟩ uaPerm (Fin nat3) swap3b @ k) x
+
+bouquetA : Path SBouquet sbPoint sbPoint
+bouquetA = ⟨i⟩ sbA i
+
+bouquetB : Path SBouquet sbPoint sbPoint
+bouquetB = ⟨i⟩ sbB i
+
+-- first a then b sends 0 to 2; first b then a sends 0 to 1
+bouquetTransportAB : Path (Fin nat3) (pathTransport SBouquet bouquetFam sbPoint sbPoint bouquetB (pathTransport SBouquet bouquetFam sbPoint sbPoint bouquetA f3a)) f3c
+bouquetTransportAB = ⟨_⟩ f3c
+
+bouquetTransportBA : Path (Fin nat3) (pathTransport SBouquet bouquetFam sbPoint sbPoint bouquetA (pathTransport SBouquet bouquetFam sbPoint sbPoint bouquetB f3a)) f3b
+bouquetTransportBA = ⟨_⟩ f3b
+
+fin3TwoNotOne : Path (Fin nat3) f3c f3b → Empty
+fin3TwoNotOne = λ h. finNextNotFirst nat1 (finFirst natZero) (finNextInjective nat2 f2b f2a h)
+
+bouquetLoopsNoCommute : Path (Path SBouquet sbPoint sbPoint) (pathCompose SBouquet sbPoint sbPoint sbPoint bouquetA bouquetB) (pathCompose SBouquet sbPoint sbPoint sbPoint bouquetB bouquetA) → Empty
+bouquetLoopsNoCommute = λ h. fin3TwoNotOne
+  (pathCompose (Fin nat3) f3c
+     (pathTransport SBouquet bouquetFam sbPoint sbPoint bouquetB (pathTransport SBouquet bouquetFam sbPoint sbPoint bouquetA f3a))
+     f3b
+     (pathInverse (Fin nat3) (pathTransport SBouquet bouquetFam sbPoint sbPoint bouquetB (pathTransport SBouquet bouquetFam sbPoint sbPoint bouquetA f3a)) f3c bouquetTransportAB)
+     (pathCompose (Fin nat3)
+        (pathTransport SBouquet bouquetFam sbPoint sbPoint bouquetB (pathTransport SBouquet bouquetFam sbPoint sbPoint bouquetA f3a))
+        (pathTransport SBouquet bouquetFam sbPoint sbPoint bouquetA (pathTransport SBouquet bouquetFam sbPoint sbPoint bouquetB f3a))
+        f3b
+        (transportsCommute SBouquet sbPoint bouquetA bouquetB bouquetFam f3a h)
+        bouquetTransportBA))
+
+-- 7. Torus with the commutation square (b,b,a,a), and the marked-map obstruction (recipe torus-pair)
+data STorus : Type 0 where
+  stPoint : STorus
+  stA : (i : 𝕀) → STorus [i = 0 ↦ stPoint | i = 1 ↦ stPoint]
+  stB : (i : 𝕀) → STorus [i = 0 ↦ stPoint | i = 1 ↦ stPoint]
+  stQ : (u v : 𝕀) → STorus [u = 0 ↦ stB v | u = 1 ↦ stB v | v = 0 ↦ stA u | v = 1 ↦ stA u]
+
+torusLoopsCommute : Path (Path STorus stPoint stPoint) (pathCompose STorus stPoint stPoint stPoint (⟨i⟩ stA i) (⟨i⟩ stB i)) (pathCompose STorus stPoint stPoint stPoint (⟨i⟩ stB i) (⟨i⟩ stA i))
+torusLoopsCommute = squareCommutes STorus stPoint (⟨i⟩ stA i) (⟨i⟩ stB i) (⟨i j⟩ stQ i j)
+
+-- marked records with a vertex and two loops (the shape of R03)
+record PairMarks (X : Type 0) : Type 0 where
+  x : X
+  u : Path X x x
+  v : Path X x x
+
+pairMarksMap : (X Y : Type 0) (f : X → Y) → PairMarks X → PairMarks Y
+pairMarksMap = λ X Y f m. record {x = f m.x; u = ⟨i⟩ f (m.u @ i); v = ⟨i⟩ f (m.v @ i)}
+
+torusMarks : PairMarks STorus
+torusMarks = record {x = stPoint; u = ⟨i⟩ stA i; v = ⟨i⟩ stB i}
+
+bouquetMarks : PairMarks SBouquet
+bouquetMarks = record {x = sbPoint; u = ⟨i⟩ sbA i; v = ⟨i⟩ sbB i}
+
+torusBouquetNoMarkedMap : (f : STorus → SBouquet) → Path (PairMarks SBouquet) (pairMarksMap STorus SBouquet f torusMarks) bouquetMarks → Empty
+torusBouquetNoMarkedMap = λ f mp. bouquetLoopsNoCommute
+  (conjugateCommutation SBouquet (f stPoint) sbPoint (⟨i⟩ (mp @ i).x)
+     (⟨i⟩ f (stA i)) (⟨i⟩ f (stB i)) bouquetA bouquetB
+     (⟨i⟩ (mp @ i).u) (⟨i⟩ (mp @ i).v)
+     (squareCommutes SBouquet (f stPoint) (⟨i⟩ f (stA i)) (⟨i⟩ f (stB i)) (⟨i j⟩ f (stQ i j))))
+
+-- 8. Dependent square lemma, propositions over functions
+piIsProp : (A : Type 0) (B : A → Type 0) → ((a : A) → isProp (B a)) → isProp ((a : A) → B a)
+piIsProp = λ A B h f g. ⟨i⟩ λ a. h a (f a) (g a) @ i
+
+-- A family of sets on a square with constant sides and a value at the vertex: the filler is the connection of the
+-- two constant side sections inside the propositions Q i = PathP (j. D (sq i j)) d d (pathpIsProp), no assumption of constancy.
+squareLemmaSets : (S : Type 0) (b : S) (sq : Ext (i j. S) [i = 0 ↦ b | i = 1 ↦ b | j = 0 ↦ b | j = 1 ↦ b])
+  (D : S → Type 0) (setD : (x : S) → isSet (D x)) (d : D b)
+  → Ext (i j. D (sq @ i j)) [i = 0 ↦ d | i = 1 ↦ d | j = 0 ↦ d | j = 1 ↦ d]
+squareLemmaSets = λ S b sq D setD d.
+  let Qf : 𝕀 → Type 0 = λ (i : 𝕀). PathP (j. D (sq @ i j)) d d in
+  let propQ : (i : 𝕀) → isProp (Qf i)
+    = λ (i : 𝕀). pathpIsProp (λ (j : 𝕀). D (sq @ i j)) (λ (j : 𝕀). setD (sq @ i j)) d d in
+  let r : PathP (i. Qf i) (⟨_⟩ d) (⟨_⟩ d) = pathpOverProps Qf propQ (⟨_⟩ d) (⟨_⟩ d) in
+  ⟨i j⟩ (r @ i) @ j
+
+-- 9. The sphere: one point, one square with four constant sides
+data SSphere : Type 0 where
+  ssBase : SSphere
+  ssFace : (u v : 𝕀) → SSphere [u = 0 ↦ ssBase | u = 1 ↦ ssBase | v = 0 ↦ ssBase | v = 1 ↦ ssBase]
+
+-- Π x:S². ‖base = x‖₋₁ by induction into propositions (propositions are sets)
+sphereConnected : (y : SSphere) → PropTrunc (Path SSphere ssBase y)
+sphereConnected = λ y. elim SSphere {0} (λ t. PropTrunc (Path SSphere ssBase t)) (propInc (pathRefl SSphere ssBase))
+  (squareLemmaSets SSphere ssBase (⟨i j⟩ ssFace i j) (λ t. PropTrunc (Path SSphere ssBase t))
+     (λ t. propIsSet (PropTrunc (Path SSphere ssBase t)) (propTruncIsProp (Path SSphere ssBase t))) (propInc (pathRefl SSphere ssBase))) y
+
+-- the section of x ↦ ‖base = x‖₀: base value inc(refl), the square by the set-fiber lemma
+sphereSection : (y : SSphere) → SetTrunc (Path SSphere ssBase y)
+sphereSection = λ y. elim SSphere {0} (λ t. SetTrunc (Path SSphere ssBase t)) (setInc (pathRefl SSphere ssBase))
+  (squareLemmaSets SSphere ssBase (⟨i j⟩ ssFace i j) (λ t. SetTrunc (Path SSphere ssBase t))
+     (λ t. setTruncIsSet (Path SSphere ssBase t)) (setInc (pathRefl SSphere ssBase))) y
+
+-- β: the section computes to inc(refl) at the base point
+sphereSectionBeta : Path (SetTrunc (Path SSphere ssBase ssBase)) (sphereSection ssBase) (setInc (pathRefl SSphere ssBase))
+sphereSectionBeta = ⟨_⟩ setInc (pathRefl SSphere ssBase)
+
+-- 10. Generic arguments: sections with β, connectedness and loops at every point
+-- by based path induction with β: σ x = inc p for every p : base = x, hence all based loops agree after set truncation
+sectionLoops : (S : Type 0) (b : S) (σ : (y : S) → SetTrunc (Path S b y))
+  → Path (SetTrunc (Path S b b)) (σ b) (setInc (pathRefl S b))
+  → (p : Path S b b) → Path (SetTrunc (Path S b b)) (setInc p) (setInc (pathRefl S b))
+sectionLoops = λ S b σ β p.
+  let all : (y : S) (r : Path S b y) → Path (SetTrunc (Path S b y)) (σ y) (setInc r)
+    = pathInduction S b (λ y r. Path (SetTrunc (Path S b y)) (σ y) (setInc r)) β in
+  pathCompose (SetTrunc (Path S b b)) (setInc p) (σ b) (setInc (pathRefl S b))
+    (pathInverse (SetTrunc (Path S b b)) (σ b) (setInc p) (all b p)) β
+
+-- Each statement "all loops at y agree in ‖y = y‖₀" is a proposition, so a mere path from the base transports it.
+loopsTrivialAtEveryPoint : (S : Type 0) (b : S) (σ : (y : S) → SetTrunc (Path S b y))
+  → Path (SetTrunc (Path S b b)) (σ b) (setInc (pathRefl S b))
+  → ((y : S) → PropTrunc (Path S b y))
+  → (y : S) (p : Path S y y) → Path (SetTrunc (Path S y y)) (setInc p) (setInc (pathRefl S y))
+loopsTrivialAtEveryPoint = λ S b σ β conn y.
+  let Sy : S → Type 0 = λ w. (p : Path S w w) → Path (SetTrunc (Path S w w)) (setInc p) (setInc (pathRefl S w)) in
+  let propSy : (w : S) → isProp (Sy w)
+    = λ w. piIsProp (Path S w w) (λ p. Path (SetTrunc (Path S w w)) (setInc p) (setInc (pathRefl S w)))
+             (λ p. setTruncIsSet (Path S w w) (setInc p) (setInc (pathRefl S w))) in
+  propTruncRec (Path S b y) (Sy y) (propSy y)
+    (λ d. pathInduction S b (λ w r. Sy w) (sectionLoops S b σ β) y d) (conn y)
+
+-- An equivalence from a circle-like type with a nontrivial Fin 2 monodromy into a type whose loops are all
+-- set-trivial is impossible. Map on loops: r ↦ (leftInverse)⁻¹ · ap inverse r · leftInverse, then transport, then setTruncRec
+-- into the set F b; inverseRetractsPaths identifies the values at ap f l and ap f refl.
+loopSetTrivialNoEquiv : (C : Type 0) (b : C) (l : Path C b b) (F : C → Type 0) (setFb : isSet (F b)) (a : F b)
+  → (Path (F b) (pathTransport C F b b l a) a → Empty)
+  → (S : Type 0) → ((y : S) (p : Path S y y) → Path (SetTrunc (Path S y y)) (setInc p) (setInc (pathRefl S y)))
+  → (f : C → S) → IsEquiv C S f → Empty
+loopSetTrivialNoEquiv = λ C b l F setFb a nz S triv f e.
+  let d : InverseData C S f = equivalenceInverseData C S f e in
+  let cmap : Path S (f b) (f b) → Path C b b
+    = λ r. pathCompose C b (d.inverse (f b)) b (pathInverse C (d.inverse (f b)) b (d.leftInverse b))
+             (pathCompose C (d.inverse (f b)) (d.inverse (f b)) b (pathApply S C d.inverse (f b) (f b) r) (d.leftInverse b)) in
+  let g : SetTrunc (Path S (f b) (f b)) → F b
+    = setTruncRec (Path S (f b) (f b)) (F b) setFb (λ r. pathTransport C F b b (cmap r) a) in
+  let q : Path S (f b) (f b) = pathApply C S f b b l in
+  let rq : Path (Path C b b) l (cmap q) = inverseRetractsPaths C S f d b b l in
+  let rr : Path (Path C b b) (pathRefl C b) (cmap (pathRefl S (f b))) = inverseRetractsPaths C S f d b b (pathRefl C b) in
+  let E1 : Path (F b) (pathTransport C F b b (cmap q) a) (pathTransport C F b b (cmap (pathRefl S (f b))) a)
+    = pathApply (SetTrunc (Path S (f b) (f b))) (F b) g (setInc q) (setInc (pathRefl S (f b))) (triv (f b) q) in
+  nz (pathCompose (F b) (pathTransport C F b b l a) (pathTransport C F b b (cmap q) a) a
+        (transportCongPath C F b b l (cmap q) rq a)
+        (pathCompose (F b) (pathTransport C F b b (cmap q) a) (pathTransport C F b b (cmap (pathRefl S (f b))) a) a
+           E1
+           (pathCompose (F b) (pathTransport C F b b (cmap (pathRefl S (f b))) a) (pathTransport C F b b (pathRefl C b) a) a
+              (transportCongPath C F b b (cmap (pathRefl S (f b))) (pathRefl C b)
+                 (pathEqSym C b b (pathRefl C b) (cmap (pathRefl S (f b))) rr) a)
+              (transportAtRefl C F b a))))
+
+circleTransportMoves : Path (Fin nat2) (pathTransport SCircle circleFam scBase scBase circleLoop f2a) f2a → Empty
+circleTransportMoves = λ h. finNextNotFirst nat1 (finFirst natZero)
+  (pathCompose (Fin nat2) f2b (pathTransport SCircle circleFam scBase scBase circleLoop f2a) f2a
+     (pathInverse (Fin nat2) (pathTransport SCircle circleFam scBase scBase circleLoop f2a) f2b circleLoopTransport) h)
+
+-- recipe circle-sphere, direction circle to sphere (P17) and the reverse by the inverse equivalence
+circleSphereNoEquiv : (f : SCircle → SSphere) → IsEquiv SCircle SSphere f → Empty
+circleSphereNoEquiv = λ f e. loopSetTrivialNoEquiv SCircle scBase circleLoop circleFam (finIsSet nat2) f2a circleTransportMoves SSphere
+  (loopsTrivialAtEveryPoint SSphere ssBase sphereSection sphereSectionBeta sphereConnected) f e
+
+sphereCircleNoEquiv : (g : SSphere → SCircle) → IsEquiv SSphere SCircle g → Empty
+sphereCircleNoEquiv = λ g e. circleSphereNoEquiv (equivalenceInverse SSphere SCircle g e) (equivalenceSymmetric SSphere SCircle g e)
+
+-- 11. Singleton: any two inhabited propositions are equivalent (both inverse homotopies are the propositionality witnesses)
+propPairInverseData : (X Y : Type 0) → isProp X → isProp Y → (x0 : X) (y0 : Y) → InverseData X Y (λ _. y0)
+propPairInverseData = λ X Y px py x0 y0. record {inverse = λ _. x0; leftInverse = λ x. px x0 x; rightInverse = λ y. py y0 y}
+
+propPairEquiv : (X Y : Type 0) → isProp X → isProp Y → (x0 : X) (y0 : Y) → IsEquiv X Y (λ _. y0)
+propPairEquiv = λ X Y px py x0 y0. inverseToEquiv X Y (λ _. y0) (propPairInverseData X Y px py x0 y0)
+
+-- the set truncation of a proposition is a proposition (nested elimination into the sets of paths)
+setTruncOfPropIsProp : (X : Type 0) → isProp X → isProp (SetTrunc X)
+setTruncOfPropIsProp = λ X px s t.
+  setTruncElim X (λ u. Path (SetTrunc X) u t) (λ u. propIsSet (Path (SetTrunc X) u t) (setTruncIsSet X u t))
+    (λ a. setTruncElim X (λ v. Path (SetTrunc X) (setInc a) v) (λ v. propIsSet (Path (SetTrunc X) (setInc a) v) (setTruncIsSet X (setInc a) v))
+            (λ b. pathApply X (SetTrunc X) (λ z. setInc z) a b (px a b)) t) s
+
+data SPoint : Type 0 where
+  spPoint : SPoint
+
+spointIsProp : isProp SPoint
+spointIsProp = λ x y.
+  elim SPoint {0} (λ t. Path SPoint t y) (elim SPoint {0} (λ u. Path SPoint spPoint u) (pathRefl SPoint spPoint) y) x
+
+spointIsSet : isSet SPoint
+spointIsSet = discreteIsSet SPoint (λ x y. yes (spointIsProp x y))
+
+-- contractions: the maps to the reflections and their inverses, both homotopies by elimination
+singletonSetForward : SPoint → SetTrunc SPoint
+singletonSetForward = λ x. setInc x
+
+singletonSetInverse : SetTrunc SPoint → SPoint
+singletonSetInverse = setTruncRec SPoint SPoint spointIsSet (λ x. x)
+
+singletonSetData : InverseData SPoint (SetTrunc SPoint) singletonSetForward
+singletonSetData = record {
+  inverse = singletonSetInverse;
+  leftInverse = λ x. pathRefl SPoint x;
+  rightInverse = λ t. setTruncElim SPoint (λ u. Path (SetTrunc SPoint) (singletonSetForward (singletonSetInverse u)) u)
+    (λ u. propIsSet (Path (SetTrunc SPoint) (singletonSetForward (singletonSetInverse u)) u) (setTruncIsSet SPoint (singletonSetForward (singletonSetInverse u)) u))
+    (λ a. pathRefl (SetTrunc SPoint) (setInc a)) t}
+
+singletonSetEquiv : IsEquiv SPoint (SetTrunc SPoint) singletonSetForward
+singletonSetEquiv = inverseToEquiv SPoint (SetTrunc SPoint) singletonSetForward singletonSetData
+
+singletonPropForward : SPoint → PropTrunc SPoint
+singletonPropForward = λ x. propInc x
+
+singletonPropInverse : PropTrunc SPoint → SPoint
+singletonPropInverse = propTruncRec SPoint SPoint spointIsProp (λ x. x)
+
+singletonPropData : InverseData SPoint (PropTrunc SPoint) singletonPropForward
+singletonPropData = record {
+  inverse = singletonPropInverse;
+  leftInverse = λ x. pathRefl SPoint x;
+  rightInverse = λ t. propTruncElim SPoint (λ u. Path (PropTrunc SPoint) (singletonPropForward (singletonPropInverse u)) u)
+    (λ u. propIsSet (PropTrunc SPoint) (propTruncIsProp SPoint) (singletonPropForward (singletonPropInverse u)) u)
+    (λ a. pathRefl (PropTrunc SPoint) (propInc a)) t}
+
+singletonPropEquiv : IsEquiv SPoint (PropTrunc SPoint) singletonPropForward
+singletonPropEquiv = inverseToEquiv SPoint (PropTrunc SPoint) singletonPropForward singletonPropData
+
+-- 12. Raw isomorphism (rename): a loop renamed, a torus renamed (forward and inverse recursors on the matched cells,
+-- inverse homotopies by induction with the constant path on every generating cell and cube)
+data SLoopB : Type 0 where
+  lbPoint : SLoopB
+  lbLoop : (i : 𝕀) → SLoopB [i = 0 ↦ lbPoint | i = 1 ↦ lbPoint]
+
+renameCircleForward : SCircle → SLoopB
+renameCircleForward = λ x. elim SCircle {0} (λ _. SLoopB) lbPoint (⟨i⟩ lbLoop i) x
+
+renameCircleInverse : SLoopB → SCircle
+renameCircleInverse = λ x. elim SLoopB {0} (λ _. SCircle) scBase (⟨i⟩ scLoop i) x
+
+renameCircleLeft : (x : SCircle) → Path SCircle (renameCircleInverse (renameCircleForward x)) x
+renameCircleLeft = λ x. elim SCircle {0} (λ t. Path SCircle (renameCircleInverse (renameCircleForward t)) t)
+  (pathRefl SCircle scBase) (⟨i⟩ ⟨_⟩ scLoop i) x
+
+renameCircleRight : (y : SLoopB) → Path SLoopB (renameCircleForward (renameCircleInverse y)) y
+renameCircleRight = λ y. elim SLoopB {0} (λ t. Path SLoopB (renameCircleForward (renameCircleInverse t)) t)
+  (pathRefl SLoopB lbPoint) (⟨i⟩ ⟨_⟩ lbLoop i) y
+
+renameCircleEquiv : IsEquiv SCircle SLoopB renameCircleForward
+renameCircleEquiv = inverseToEquiv SCircle SLoopB renameCircleForward
+  (record {inverse = renameCircleInverse; leftInverse = renameCircleLeft; rightInverse = renameCircleRight})
+
+data STorusB : Type 0 where
+  tbPoint : STorusB
+  tbS : (i : 𝕀) → STorusB [i = 0 ↦ tbPoint | i = 1 ↦ tbPoint]
+  tbT : (i : 𝕀) → STorusB [i = 0 ↦ tbPoint | i = 1 ↦ tbPoint]
+  tbF : (u v : 𝕀) → STorusB [u = 0 ↦ tbT v | u = 1 ↦ tbT v | v = 0 ↦ tbS u | v = 1 ↦ tbS u]
+
+renameTorusForward : STorus → STorusB
+renameTorusForward = λ x. elim STorus {0} (λ _. STorusB) tbPoint (⟨i⟩ tbS i) (⟨i⟩ tbT i) (⟨i j⟩ tbF i j) x
+
+renameTorusInverse : STorusB → STorus
+renameTorusInverse = λ x. elim STorusB {0} (λ _. STorus) stPoint (⟨i⟩ stA i) (⟨i⟩ stB i) (⟨i j⟩ stQ i j) x
+
+renameTorusLeft : (x : STorus) → Path STorus (renameTorusInverse (renameTorusForward x)) x
+renameTorusLeft = λ x. elim STorus {0} (λ t. Path STorus (renameTorusInverse (renameTorusForward t)) t)
+  (pathRefl STorus stPoint) (⟨i⟩ ⟨_⟩ stA i) (⟨i⟩ ⟨_⟩ stB i) (⟨i j⟩ ⟨_⟩ stQ i j) x
+
+renameTorusRight : (y : STorusB) → Path STorusB (renameTorusForward (renameTorusInverse y)) y
+renameTorusRight = λ y. elim STorusB {0} (λ t. Path STorusB (renameTorusForward (renameTorusInverse t)) t)
+  (pathRefl STorusB tbPoint) (⟨i⟩ ⟨_⟩ tbS i) (⟨i⟩ ⟨_⟩ tbT i) (⟨i j⟩ ⟨_⟩ tbF i j) y
+
+renameTorusEquiv : IsEquiv STorus STorusB renameTorusForward
+renameTorusEquiv = inverseToEquiv STorus STorusB renameTorusForward
+  (record {inverse = renameTorusInverse; leftInverse = renameTorusLeft; rightInverse = renameTorusRight})
+
+-- 13. Helpers used by the packaged statements (abstract in the type, so any nominal copy of a circle or bouquet can use them)
+loopNotSet : (C : Type 0) (b : C) (l : Path C b b) (F : C → Type 0) (a : F b)
+  → (Path (F b) (pathTransport C F b b l a) a → Empty) → isSet C → Empty
+loopNotSet = λ C b l F a nz s. loopTransportNotRefl C b l F a nz (s b b l (pathRefl C b))
+
+loopsNoCommuteFromTransports : (C : Type 0) (b : C) (α β : Path C b b) (F : C → Type 0) (a : F b)
+  → (Path (F b) (pathTransport C F b b β (pathTransport C F b b α a)) (pathTransport C F b b α (pathTransport C F b b β a)) → Empty)
+  → Path (Path C b b) (pathCompose C b b b α β) (pathCompose C b b b β α) → Empty
+loopsNoCommuteFromTransports = λ C b α β F a nc c. nc (transportsCommute C b α β F a c)
+
+fin2Moves : (t : Fin nat2) → Path (Fin nat2) t f2b → Path (Fin nat2) t f2a → Empty
+fin2Moves = λ t h1 h2. finNextNotFirst nat1 (finFirst natZero)
+  (pathCompose (Fin nat2) f2b t f2a (pathInverse (Fin nat2) t f2b h1) h2)
+
+-- 14. Marked kit for a vertex with two loops, and the reversed orientation of the torus-pair obstruction
+pairMarksHtpy : (X Y : Type 0) (k l : X → Y) (H : (x : X) → Path Y (k x) (l x)) (m : PairMarks X)
+  → Path (PairMarks Y) (pairMarksMap X Y k m) (pairMarksMap X Y l m)
+pairMarksHtpy = λ X Y k l H m. ⟨t⟩ record {x = H m.x @ t; u = ⟨i⟩ H (m.u @ i) @ t; v = ⟨i⟩ H (m.v @ i) @ t}
+
+pairMarksMapId : (X : Type 0) (m : PairMarks X) → Path (PairMarks X) (pairMarksMap X X (λ x. x) m) m
+pairMarksMapId = λ X m. ⟨t⟩ record {x = m.x; u = ⟨i⟩ m.u @ i; v = ⟨i⟩ m.v @ i}
+
+pairMarksMapComp : (X Y Z : Type 0) (f : X → Y) (g : Y → Z) (m : PairMarks X)
+  → Path (PairMarks Z) (pairMarksMap X Z (λ x. g (f x)) m) (pairMarksMap Y Z g (pairMarksMap X Y f m))
+pairMarksMapComp = λ X Y Z f g m. ⟨t⟩ record {x = g (f m.x); u = ⟨i⟩ g (f (m.u @ i)); v = ⟨i⟩ g (f (m.v @ i))}
+
+pairMarkingKit : MarkKit
+pairMarkingKit = record {M = λ X. PairMarks X; map = pairMarksMap; mapId = pairMarksMapId; mapComp = pairMarksMapComp; htpy = pairMarksHtpy}
+
+bouquetTorusNoMarkedEquiv : (g : SBouquet → STorus) → IsEquiv SBouquet STorus g
+  → Path (PairMarks STorus) (pairMarksMap SBouquet STorus g bouquetMarks) torusMarks → Empty
+bouquetTorusNoMarkedEquiv = λ g e mp. torusBouquetNoMarkedMap (equivalenceInverse SBouquet STorus g e)
+  (markedInverse pairMarkingKit SBouquet STorus g (equivalenceInverseData SBouquet STorus g e) bouquetMarks torusMarks mp)

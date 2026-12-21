@@ -1,0 +1,121 @@
+-- Bridging proofs of the independently written statements P_R01, P_R02, N_R03, N_R04, N_R05, P_R11. Checked after
+-- formal/foundation, reflections, markings, finite, separation and tests/reference/independent/formal-statements.core.antt, in that order.
+-- The library never depends on this unit. Each theorem is ascribed the exact statement type. No imports, axioms, holes or native code.
+-- Data-type specific pieces (a family by elim {1}, sphere connectedness and section, renaming recursors) are redone per nominal type;
+-- the generic lemmas come from formal/separation.core.antt. See docs/design/formal-separation.md.
+
+-- Bridging proofs of the independent statements (checked after formal-statements.core.antt)
+
+-- R11: raw point to the set truncation of a point
+isProp_RawSpec_R11 : isProp RawSpec_R11
+isProp_RawSpec_R11 = λ x y.
+  elim RawSpec_R11 {0} (λ t. Path RawSpec_R11 t y) (elim RawSpec_R11 {0} (λ u. Path RawSpec_R11 s11_p u) (pathRefl RawSpec_R11 s11_p) y) x
+
+isProp_RawCand_R11 : isProp RawCand_R11
+isProp_RawCand_R11 = λ x y.
+  elim RawCand_R11 {0} (λ t. Path RawCand_R11 t y) (elim RawCand_R11 {0} (λ u. Path RawCand_R11 c11_p u) (pathRefl RawCand_R11 c11_p) y) x
+
+proof_P_R11 : P_R11
+proof_P_R11 = record {
+  map = λ _. setInc c11_p;
+  equiv = propPairEquiv RawSpec_R11 (SetTrunc RawCand_R11) isProp_RawSpec_R11 (setTruncOfPropIsProp RawCand_R11 isProp_RawCand_R11) s11_p (setInc c11_p);
+  marking = pathRefl (MarksEmpty (SetTrunc RawCand_R11)) unit}
+
+-- R01: renaming of a raw loop
+fwd_R01 : RawSpec_R01 → RawCand_R01
+fwd_R01 = λ x. elim RawSpec_R01 {0} (λ _. RawCand_R01) c01_z (⟨i⟩ c01_loop i) x
+
+bwd_R01 : RawCand_R01 → RawSpec_R01
+bwd_R01 = λ x. elim RawCand_R01 {0} (λ _. RawSpec_R01) s01_p (⟨i⟩ s01_a i) x
+
+left_R01 : (x : RawSpec_R01) → Path RawSpec_R01 (bwd_R01 (fwd_R01 x)) x
+left_R01 = λ x. elim RawSpec_R01 {0} (λ t. Path RawSpec_R01 (bwd_R01 (fwd_R01 t)) t) (pathRefl RawSpec_R01 s01_p) (⟨i⟩ ⟨_⟩ s01_a i) x
+
+right_R01 : (y : RawCand_R01) → Path RawCand_R01 (fwd_R01 (bwd_R01 y)) y
+right_R01 = λ y. elim RawCand_R01 {0} (λ t. Path RawCand_R01 (fwd_R01 (bwd_R01 t)) t) (pathRefl RawCand_R01 c01_z) (⟨i⟩ ⟨_⟩ c01_loop i) y
+
+proof_P_R01 : P_R01
+proof_P_R01 = record {
+  map = fwd_R01;
+  equiv = inverseToEquiv RawSpec_R01 RawCand_R01 fwd_R01 (record {inverse = bwd_R01; leftInverse = left_R01; rightInverse = right_R01});
+  marking = pathRefl (Marks_R01 RawCand_R01) MarkB_R01}
+
+-- R02: renaming of a raw torus
+fwd_R02 : RawSpec_R02 → RawCand_R02
+fwd_R02 = λ x. elim RawSpec_R02 {0} (λ _. RawCand_R02) c02_z (⟨i⟩ c02_s i) (⟨i⟩ c02_t i) (⟨i j⟩ c02_f i j) x
+
+bwd_R02 : RawCand_R02 → RawSpec_R02
+bwd_R02 = λ x. elim RawCand_R02 {0} (λ _. RawSpec_R02) s02_p (⟨i⟩ s02_a i) (⟨i⟩ s02_b i) (⟨i j⟩ s02_q i j) x
+
+left_R02 : (x : RawSpec_R02) → Path RawSpec_R02 (bwd_R02 (fwd_R02 x)) x
+left_R02 = λ x. elim RawSpec_R02 {0} (λ t. Path RawSpec_R02 (bwd_R02 (fwd_R02 t)) t) (pathRefl RawSpec_R02 s02_p)
+  (⟨i⟩ ⟨_⟩ s02_a i) (⟨i⟩ ⟨_⟩ s02_b i) (⟨i j⟩ ⟨_⟩ s02_q i j) x
+
+right_R02 : (y : RawCand_R02) → Path RawCand_R02 (fwd_R02 (bwd_R02 y)) y
+right_R02 = λ y. elim RawCand_R02 {0} (λ t. Path RawCand_R02 (fwd_R02 (bwd_R02 t)) t) (pathRefl RawCand_R02 c02_z)
+  (⟨i⟩ ⟨_⟩ c02_s i) (⟨i⟩ ⟨_⟩ c02_t i) (⟨i j⟩ ⟨_⟩ c02_f i j) y
+
+proof_P_R02 : P_R02
+proof_P_R02 = record {
+  map = fwd_R02;
+  equiv = inverseToEquiv RawSpec_R02 RawCand_R02 fwd_R02 (record {inverse = bwd_R02; leftInverse = left_R02; rightInverse = right_R02});
+  marking = pathRefl (Marks_R02 RawCand_R02) MarkB_R02}
+
+-- R05: raw circle against the set truncation of a circle (recipe circle-set)
+circleFam_R05 : RawSpec_R05 → Type 0
+circleFam_R05 = λ x. elim RawSpec_R05 {1} (λ _. Type 0) (Fin nat2) (⟨k⟩ uaPerm (Fin nat2) swap2 @ k) x
+
+loop_R05 : Path RawSpec_R05 s05_p s05_p
+loop_R05 = ⟨i⟩ s05_a i
+
+monodromy_R05 : Path (Fin nat2) (pathTransport RawSpec_R05 circleFam_R05 s05_p s05_p loop_R05 f2a) f2b
+monodromy_R05 = ⟨_⟩ f2b
+
+notSet_R05 : isSet RawSpec_R05 → Empty
+notSet_R05 = loopNotSet RawSpec_R05 s05_p loop_R05 circleFam_R05 f2a
+  (λ h. fin2Moves (pathTransport RawSpec_R05 circleFam_R05 s05_p s05_p loop_R05 f2a) monodromy_R05 h)
+
+proof_N_R05 : N_R05
+proof_N_R05 = λ w. notSet_R05 (setInvariantUnderEquivalence TypeA_R05 TypeB_R05 w.map w.equiv (setTruncIsSet RawCand_R05))
+
+-- R03: raw torus against the bouquet; the marked map commutes the two bouquet loops, Fin 3 separates them
+bouquetFam_R03 : RawCand_R03 → Type 0
+bouquetFam_R03 = λ x. elim RawCand_R03 {1} (λ _. Type 0) (Fin nat3) (⟨k⟩ uaPerm (Fin nat3) swap3a @ k) (⟨k⟩ uaPerm (Fin nat3) swap3b @ k) x
+
+noCommute_R03 : Path (Path RawCand_R03 c03_p c03_p) (pathCompose RawCand_R03 c03_p c03_p c03_p (⟨i⟩ c03_a i) (⟨i⟩ c03_b i)) (pathCompose RawCand_R03 c03_p c03_p c03_p (⟨i⟩ c03_b i) (⟨i⟩ c03_a i)) → Empty
+noCommute_R03 = loopsNoCommuteFromTransports RawCand_R03 c03_p (⟨i⟩ c03_a i) (⟨i⟩ c03_b i) bouquetFam_R03 f3a fin3TwoNotOne
+
+proof_N_R03 : N_R03
+proof_N_R03 = λ w. noCommute_R03
+  (conjugateCommutation RawCand_R03 (w.map s03_p) c03_p (⟨i⟩ (w.marking @ i).x)
+     (⟨i⟩ w.map (s03_a i)) (⟨i⟩ w.map (s03_b i)) (⟨i⟩ c03_a i) (⟨i⟩ c03_b i)
+     (⟨i⟩ (w.marking @ i).u) (⟨i⟩ (w.marking @ i).v)
+     (squareCommutes RawCand_R03 (w.map s03_p) (⟨i⟩ w.map (s03_a i)) (⟨i⟩ w.map (s03_b i)) (⟨i j⟩ w.map (s03_q i j))))
+
+-- R04: raw circle against the raw sphere (recipe circle-sphere, direction circle to sphere)
+circleFam_R04 : RawSpec_R04 → Type 0
+circleFam_R04 = λ x. elim RawSpec_R04 {1} (λ _. Type 0) (Fin nat2) (⟨k⟩ uaPerm (Fin nat2) swap2 @ k) x
+
+loop_R04 : Path RawSpec_R04 s04_p s04_p
+loop_R04 = ⟨i⟩ s04_a i
+
+monodromy_R04 : Path (Fin nat2) (pathTransport RawSpec_R04 circleFam_R04 s04_p s04_p loop_R04 f2a) f2b
+monodromy_R04 = ⟨_⟩ f2b
+
+connected_R04 : (y : RawCand_R04) → PropTrunc (Path RawCand_R04 c04_p y)
+connected_R04 = λ y. elim RawCand_R04 {0} (λ t. PropTrunc (Path RawCand_R04 c04_p t)) (propInc (pathRefl RawCand_R04 c04_p))
+  (squareLemmaSets RawCand_R04 c04_p (⟨i j⟩ c04_q i j) (λ t. PropTrunc (Path RawCand_R04 c04_p t))
+     (λ t. propIsSet (PropTrunc (Path RawCand_R04 c04_p t)) (propTruncIsProp (Path RawCand_R04 c04_p t))) (propInc (pathRefl RawCand_R04 c04_p))) y
+
+section_R04 : (y : RawCand_R04) → SetTrunc (Path RawCand_R04 c04_p y)
+section_R04 = λ y. elim RawCand_R04 {0} (λ t. SetTrunc (Path RawCand_R04 c04_p t)) (setInc (pathRefl RawCand_R04 c04_p))
+  (squareLemmaSets RawCand_R04 c04_p (⟨i j⟩ c04_q i j) (λ t. SetTrunc (Path RawCand_R04 c04_p t))
+     (λ t. setTruncIsSet (Path RawCand_R04 c04_p t)) (setInc (pathRefl RawCand_R04 c04_p))) y
+
+sectionBeta_R04 : Path (SetTrunc (Path RawCand_R04 c04_p c04_p)) (section_R04 c04_p) (setInc (pathRefl RawCand_R04 c04_p))
+sectionBeta_R04 = ⟨_⟩ setInc (pathRefl RawCand_R04 c04_p)
+
+proof_N_R04 : N_R04
+proof_N_R04 = λ w. loopSetTrivialNoEquiv RawSpec_R04 s04_p loop_R04 circleFam_R04 (finIsSet nat2) f2a
+  (λ h. fin2Moves (pathTransport RawSpec_R04 circleFam_R04 s04_p s04_p loop_R04 f2a) monodromy_R04 h)
+  RawCand_R04 (loopsTrivialAtEveryPoint RawCand_R04 c04_p section_R04 sectionBeta_R04 connected_R04) w.map w.equiv

@@ -1,0 +1,829 @@
+-- Formal Finite library (task 13, layout item 4 and the finite recipe row). Checked after formal/foundation.core.antt,
+-- formal/reflections.core.antt and formal/markings.core.antt as one ordered unit.
+-- No imports, axioms, postulates, holes or native extensions. Project code. The Hedberg construction (PathCollapse,
+-- collapseStraighten, collapseImpliesSet) and the decision procedure shapes follow the project probe
+-- tests/reference/probes/finite-class-map.core.antt, itself adapted from the Agda cubical library (MIT);
+-- everything else is new. See docs/design/formal-finite.md for the declaration list and dependency order.
+
+-- 1. Natural numbers, addition by recursion on the second argument, and Fin
+data Nat : Type 0 where
+  natZero : Nat
+  natSucc : Nat → Nat
+
+natAdd : Nat → Nat → Nat
+natAdd = λ a b. elim Nat {0} (λ _. Nat) a (λ _ r. natSucc r) b
+
+natPred : Nat → Nat
+natPred = λ n. elim Nat {0} (λ _. Nat) natZero (λ m _. m) n
+
+natDiscriminator : Nat → Type 0
+natDiscriminator = λ n. elim Nat {1} (λ _. Type 0) Unit (λ _ r. Empty) n
+
+natZeroNotSucc : (n : Nat) → Path Nat natZero (natSucc n) → Empty
+natZeroNotSucc = λ n p. pathTransport Nat natDiscriminator natZero (natSucc n) p unit
+
+natSuccNotZero : (n : Nat) → Path Nat (natSucc n) natZero → Empty
+natSuccNotZero = λ n p. natZeroNotSucc n (pathInverse Nat (natSucc n) natZero p)
+
+natSuccInjective : (a b : Nat) → Path Nat (natSucc a) (natSucc b) → Path Nat a b
+natSuccInjective = λ a b p. pathApply Nat Nat natPred (natSucc a) (natSucc b) p
+
+natSuccCong : (a b : Nat) → Path Nat a b → Path Nat (natSucc a) (natSucc b)
+natSuccCong = λ a b p. pathApply Nat Nat (λ z. natSucc z) a b p
+
+Fin : Nat → Type 0
+Fin = λ n. elim Nat {1} (λ _. Type 0) Empty (λ _ previous. Option previous) n
+
+finFirst : (n : Nat) → Fin (natSucc n)
+finFirst = λ n. none
+
+finNext : (n : Nat) → Fin n → Fin (natSucc n)
+finNext = λ n x. some x
+
+-- 2. No confusion
+finFirstNotNext : (n : Nat) (x : Fin n) → Path (Fin (natSucc n)) (finFirst n) (finNext n x) → Empty
+finFirstNotNext = λ n x. optionNoneNotSome (Fin n) x
+
+finNextNotFirst : (n : Nat) (x : Fin n) → Path (Fin (natSucc n)) (finNext n x) (finFirst n) → Empty
+finNextNotFirst = λ n x p. optionNoneNotSome (Fin n) x (pathInverse (Option (Fin n)) (some x) none p)
+
+finNextInjective : (n : Nat) (x y : Fin n) → Path (Fin (natSucc n)) (finNext n x) (finNext n y) → Path (Fin n) x y
+finNextInjective = λ n x y. optionSomeInjective (Fin n) x y
+
+optionSomeNotNone : (A : Type 0) (x : A) → Path (Option A) (some x) none → Empty
+optionSomeNotNone = λ A x p. optionNoneNotSome A x (pathInverse (Option A) (some x) none p)
+
+-- 3. Decisions, decidable equality and Hedberg's theorem
+data Dec (P : Type 0) : Type 0 where
+  yes : P → Dec P
+  no : (P → Empty) → Dec P
+
+record PathCollapse (A : Type 0) : Type 0 where
+  collapse : (x y : A) → Path A x y → Path A x y
+  collapseConstant : (x y : A) (p q : Path A x y) → Path (Path A x y) (collapse x y p) (collapse x y q)
+
+collapseStraighten : (A : Type 0) (c : PathCollapse A) (x y : A) (p : Path A x y) → PathP (i. Path A x (p @ i)) (c.collapse x x (pathRefl A x)) (c.collapse x y p)
+collapseStraighten = λ A c x y p. pathInduction A x (λ z r. PathP (i. Path A x (r @ i)) (c.collapse x x (pathRefl A x)) (c.collapse x z r)) (pathRefl (Path A x x) (c.collapse x x (pathRefl A x))) y p
+
+collapseImpliesSet : (A : Type 0) → PathCollapse A → isSet A
+collapseImpliesSet = λ A c x y p q. ⟨j i⟩ hcom 0 1 A [j = 0 ↦ k. (collapseStraighten A c x y p @ i) @ k | j = 1 ↦ k. (collapseStraighten A c x y q @ i) @ k | i = 0 ↦ k. c.collapse x x (pathRefl A x) @ k | i = 1 ↦ k. (c.collapseConstant x y p q @ j) @ k] x
+
+decisionCollapse : (P : Type 0) → Dec P → P → P
+decisionCollapse = λ P d. elim Dec {0} P (λ _. P → P) (λ witness _. witness) (λ neg p. emptyElim0 P (neg p)) d
+
+decisionCollapseConstant : (P : Type 0) (d : Dec P) (p q : P) → Path P (decisionCollapse P d p) (decisionCollapse P d q)
+decisionCollapseConstant = λ P d. elim Dec {0} P (λ e. (p q : P) → Path P (decisionCollapse P e p) (decisionCollapse P e q)) (λ witness p q. pathRefl P witness) (λ neg p q. emptyElim0 (Path P (decisionCollapse P (no neg) p) (decisionCollapse P (no neg) q)) (neg p)) d
+
+discreteIsSet : (A : Type 0) → ((x y : A) → Dec (Path A x y)) → isSet A
+discreteIsSet = λ A decide. collapseImpliesSet A (record {collapse = λ x y. decisionCollapse (Path A x y) (decide x y); collapseConstant = λ x y. decisionCollapseConstant (Path A x y) (decide x y)})
+
+optionSomeDec : (A : Type 0) (x y : A) → Dec (Path A x y) → Dec (Path (Option A) (some x) (some y))
+optionSomeDec = λ A x y d. elim Dec {0} (Path A x y) (λ _. Dec (Path (Option A) (some x) (some y))) (λ p. yes (pathApply A (Option A) (λ z. some z) x y p)) (λ neg. no (λ p. neg (optionSomeInjective A x y p))) d
+
+optionDec : (A : Type 0) → ((x y : A) → Dec (Path A x y)) → (x y : Option A) → Dec (Path (Option A) x y)
+optionDec = λ A decide x. elim Option {0} A (λ v. (y : Option A) → Dec (Path (Option A) v y)) (λ y. elim Option {0} A (λ z. Dec (Path (Option A) none z)) (yes (pathRefl (Option A) none)) (λ z. no (optionNoneNotSome A z)) y) (λ a y. elim Option {0} A (λ z. Dec (Path (Option A) (some a) z)) (no (optionSomeNotNone A a)) (λ b. optionSomeDec A a b (decide a b)) y) x
+
+finDec : (n : Nat) (x y : Fin n) → Dec (Path (Fin n) x y)
+finDec = λ n. elim Nat {0} (λ k. (x y : Fin k) → Dec (Path (Fin k) x y)) (λ x y. emptyElim0 (Dec (Path Empty x y)) x) (λ k decide. optionDec (Fin k) decide) n
+
+finIsSet : (n : Nat) → isSet (Fin n)
+finIsSet = λ n. discreteIsSet (Fin n) (finDec n)
+
+natDec : (a b : Nat) → Dec (Path Nat a b)
+natDec = λ a. elim Nat {0} (λ x. (b : Nat) → Dec (Path Nat x b))
+  (λ b. elim Nat {0} (λ y. Dec (Path Nat natZero y)) (yes (pathRefl Nat natZero)) (λ b' _. no (natZeroNotSucc b')) b)
+  (λ a' ih b. elim Nat {0} (λ y. Dec (Path Nat (natSucc a') y)) (no (natSuccNotZero a')) (λ b' _. elim Dec {0} (Path Nat a' b') (λ _. Dec (Path Nat (natSucc a') (natSucc b'))) (λ p. yes (natSuccCong a' b' p)) (λ neg. no (λ p. neg (natSuccInjective a' b' p))) (ih b')) b) a
+
+natIsSet : isSet Nat
+natIsSet = discreteIsSet Nat natDec
+
+unitDec : (x y : Unit) → Dec (Path Unit x y)
+unitDec = λ x y. yes (pathCompose Unit x unit y (pathInverse Unit unit x (unitPath x)) (unitPath y))
+
+unitIsSetFromDec : isSet Unit
+unitIsSetFromDec = discreteIsSet Unit unitDec
+
+twoDec : (x y : Two) → Dec (Path Two x y)
+twoDec = optionDec Unit unitDec
+
+twoIsSet : isSet Two
+twoIsSet = discreteIsSet Two twoDec
+
+optionIsSetFromDec : (A : Type 0) → ((x y : A) → Dec (Path A x y)) → isSet (Option A)
+optionIsSetFromDec = λ A decide. discreteIsSet (Option A) (optionDec A decide)
+
+-- 4. Constructive pigeonhole
+Injective : (A B : Type 0) → (A → B) → Type 0
+Injective = λ A B f. (x y : A) → Path B (f x) (f y) → Path A x y
+
+-- Restriction of a value of Option B that avoids a: if a = none the value is forgotten into B, if a = some b the value none is sent to b
+-- (the transposition of a and none followed by the removal of none).
+restrictAux : (B : Type 0) (a v : Option B) → (Path (Option B) v a → Empty) → B
+restrictAux = λ B a. elim Option {0} B (λ t. (value : Option B) → (Path (Option B) value t → Empty) → B) (λ value. elim Option {0} B (λ z. (Path (Option B) z none → Empty) → B) (λ neq. emptyElim0 B (neq (pathRefl (Option B) none))) (λ y neq. y) value) (λ b value. elim Option {0} B (λ _. (Path (Option B) value (some b) → Empty) → B) (λ neq. b) (λ y neq. y) value) a
+
+RestrictInjective : (B : Type 0) → Option B → Type 0
+RestrictInjective = λ B a. (v v' : Option B) (neq : Path (Option B) v a → Empty) (neq' : Path (Option B) v' a → Empty) → Path B (restrictAux B a v neq) (restrictAux B a v' neq') → Path (Option B) v v'
+
+restrictAuxInjective : (B : Type 0) (a : Option B) → RestrictInjective B a
+restrictAuxInjective = λ B a. elim Option {0} B (λ t. RestrictInjective B t)
+  (λ v. elim Option {0} B (λ w. (v' : Option B) (neq : Path (Option B) w none → Empty) (neq' : Path (Option B) v' none → Empty) → Path B (restrictAux B none w neq) (restrictAux B none v' neq') → Path (Option B) w v')
+    (λ v' neq neq' h. emptyElim0 (Path (Option B) none v') (neq (pathRefl (Option B) none)))
+    (λ y v'. λ neq. elim Option {0} B (λ w'. (neq' : Path (Option B) w' none → Empty) → Path B (restrictAux B none (some y) neq) (restrictAux B none w' neq') → Path (Option B) (some y) w')
+      (λ neq' h. emptyElim0 (Path (Option B) (some y) none) (neq' (pathRefl (Option B) none)))
+      (λ y' neq' h. pathApply B (Option B) (λ z. some z) y y' h) v') v)
+  (λ b v. elim Option {0} B (λ w. (v' : Option B) (neq : Path (Option B) w (some b) → Empty) (neq' : Path (Option B) v' (some b) → Empty) → Path B (restrictAux B (some b) w neq) (restrictAux B (some b) v' neq') → Path (Option B) w v')
+    (λ v'. elim Option {0} B (λ w'. (neq : Path (Option B) none (some b) → Empty) (neq' : Path (Option B) w' (some b) → Empty) → Path B (restrictAux B (some b) none neq) (restrictAux B (some b) w' neq') → Path (Option B) none w')
+      (λ neq neq' h. pathRefl (Option B) none)
+      (λ y' neq neq' h. emptyElim0 (Path (Option B) none (some y')) (neq' (pathApply B (Option B) (λ z. some z) y' b (pathInverse B b y' h))))
+      v')
+    (λ y v'. elim Option {0} B (λ w'. (neq : Path (Option B) (some y) (some b) → Empty) (neq' : Path (Option B) w' (some b) → Empty) → Path B (restrictAux B (some b) (some y) neq) (restrictAux B (some b) w' neq') → Path (Option B) (some y) w')
+      (λ neq neq' h. emptyElim0 (Path (Option B) (some y) none) (neq (pathApply B (Option B) (λ z. some z) y b h)))
+      (λ y' neq neq' h. pathApply B (Option B) (λ z. some z) y y' h)
+      v')
+    v) a
+
+-- The restriction of an injection Option A -> Option B to A -> B (swap the image of the last input with the last output, remove it)
+pigeonholeMap : (A B : Type 0) (f : Option A → Option B) → Injective (Option A) (Option B) f → A → B
+pigeonholeMap = λ A B f inj x. restrictAux B (f none) (f (some x)) (λ p. optionSomeNotNone A x (inj (some x) none p))
+
+pigeonholeInjective : (A B : Type 0) (f : Option A → Option B) (inj : Injective (Option A) (Option B) f) → Injective A B (pigeonholeMap A B f inj)
+pigeonholeInjective = λ A B f inj x y h. optionSomeInjective A x y (inj (some x) (some y) (restrictAuxInjective B (f none) (f (some x)) (f (some y)) (λ p. optionSomeNotNone A x (inj (some x) none p)) (λ p. optionSomeNotNone A y (inj (some y) none p)) h))
+
+pigeonholeStep : (n m : Nat) (f : Fin (natSucc n) → Fin (natSucc m)) → Injective (Fin (natSucc n)) (Fin (natSucc m)) f → Sigma (Fin n → Fin m) (λ g. Injective (Fin n) (Fin m) g)
+pigeonholeStep = λ n m f inj. record {fst = pigeonholeMap (Fin n) (Fin m) f inj; snd = pigeonholeInjective (Fin n) (Fin m) f inj}
+
+-- Strict order on Nat by recursion (computes on numerals to Unit or Empty)
+ltNat : Nat → Nat → Type 0
+ltNat = λ m. elim Nat {1} (λ _. Nat → Type 0) (λ n. elim Nat {1} (λ _. Type 0) Empty (λ _ _. Unit) n) (λ m' r n. elim Nat {1} (λ _. Type 0) Empty (λ n' _. r n') n) m
+
+-- No injection from a larger Fin into a smaller one: recursion to the zero case through pigeonholeStep
+finNoInjectionLt : (m n : Nat) → ltNat m n → (f : Fin n → Fin m) → Injective (Fin n) (Fin m) f → Empty
+finNoInjectionLt = λ m. elim Nat {0} (λ k. (n : Nat) → ltNat k n → (f : Fin n → Fin k) → Injective (Fin n) (Fin k) f → Empty)
+  (λ n. elim Nat {0} (λ n'. ltNat natZero n' → (f : Fin n' → Fin natZero) → Injective (Fin n') (Fin natZero) f → Empty)
+    (λ h f inj. h)
+    (λ n'' _ h f inj. f (finFirst n''))
+    n)
+  (λ m' ih n. elim Nat {0} (λ n'. ltNat (natSucc m') n' → (f : Fin n' → Fin (natSucc m')) → Injective (Fin n') (Fin (natSucc m')) f → Empty)
+    (λ h f inj. h)
+    (λ n'' _ h f inj. ih n'' h (pigeonholeStep n'' m' f inj).fst (pigeonholeStep n'' m' f inj).snd)
+    n) m
+
+data Cmp (n : Nat) (m : Nat) : Type 0 where
+  cmpEq : Path Nat n m → Cmp n m
+  cmpLt : ltNat n m → Cmp n m
+  cmpGt : ltNat m n → Cmp n m
+
+cmpSucc : (n m : Nat) → Cmp n m → Cmp (natSucc n) (natSucc m)
+cmpSucc = λ n m c. elim Cmp {0} n m (λ _. Cmp (natSucc n) (natSucc m)) (λ p. cmpEq (natSuccCong n m p)) (λ h. cmpLt h) (λ h. cmpGt h) c
+
+natCompare : (n m : Nat) → Cmp n m
+natCompare = λ n. elim Nat {0} (λ a. (m : Nat) → Cmp a m)
+  (λ m. elim Nat {0} (λ b. Cmp natZero b) (cmpEq (pathRefl Nat natZero)) (λ m' _. cmpLt unit) m)
+  (λ n' ih m. elim Nat {0} (λ b. Cmp (natSucc n') b) (cmpGt unit) (λ m' _. cmpSucc n' m' (ih m')) m) n
+
+finMutualInjectionsEqualSize : (n m : Nat) (f : Fin n → Fin m) (g : Fin m → Fin n) → Injective (Fin n) (Fin m) f → Injective (Fin m) (Fin n) g → Path Nat n m
+finMutualInjectionsEqualSize = λ n m f g injF injG. elim Cmp {0} n m (λ _. Path Nat n m) (λ p. p) (λ h. emptyElim0 (Path Nat n m) (finNoInjectionLt n m h g injG)) (λ h. emptyElim0 (Path Nat n m) (finNoInjectionLt m n h f injF)) (natCompare n m)
+
+finEquivSameSize : (n m : Nat) (f : Fin n → Fin m) → IsEquiv (Fin n) (Fin m) f → Path Nat n m
+finEquivSameSize = λ n m f e. finMutualInjectionsEqualSize n m f (equivalenceInverse (Fin n) (Fin m) f e) (equivalenceInjective (Fin n) (Fin m) f e) (equivalenceInjective (Fin m) (Fin n) (equivalenceInverse (Fin n) (Fin m) f e) (equivalenceSymmetric (Fin n) (Fin m) f e))
+
+finNotPropTwo : (n : Nat) → isProp (Fin (natSucc (natSucc n))) → Empty
+finNotPropTwo = λ n h. finFirstNotNext (natSucc n) (finFirst n) (h (finFirst (natSucc n)) (finNext (natSucc n) (finFirst n)))
+
+finLargerNotInjectIntoOne : (n : Nat) (f : Fin (natSucc (natSucc n)) → Fin (natSucc natZero)) → Injective (Fin (natSucc (natSucc n))) (Fin (natSucc natZero)) f → Empty
+finLargerNotInjectIntoOne = λ n. finNoInjectionLt (natSucc natZero) (natSucc (natSucc n)) unit
+
+-- 5. Finite search (decidable quantifiers over Fin n by induction on n) and explicit enumeration
+finExistsDec : (n : Nat) (P : Fin n → Type 0) → ((x : Fin n) → Dec (P x)) → Dec (Sigma (Fin n) P)
+finExistsDec = λ n. elim Nat {1} (λ k. (P : Fin k → Type 0) → ((x : Fin k) → Dec (P x)) → Dec (Sigma (Fin k) P))
+  (λ P d. no (λ s. s.fst))
+  (λ k ih P d. elim Dec {0} (P (finFirst k)) (λ _. Dec (Sigma (Fin (natSucc k)) P))
+    (λ p. yes (record {fst = finFirst k; snd = p}))
+    (λ neg. elim Dec {0} (Sigma (Fin k) (λ x. P (finNext k x))) (λ _. Dec (Sigma (Fin (natSucc k)) P))
+      (λ s. yes (record {fst = finNext k s.fst; snd = s.snd}))
+      (λ n2. no (λ s. elim Option {0} (Fin k) (λ o. P o → Empty) (λ p. neg p) (λ y p. n2 (record {fst = y; snd = p})) s.fst s.snd))
+      (ih (λ x. P (finNext k x)) (λ x. d (finNext k x))))
+    (d (finFirst k))) n
+
+finForallDec : (n : Nat) (P : Fin n → Type 0) → ((x : Fin n) → Dec (P x)) → Dec ((x : Fin n) → P x)
+finForallDec = λ n. elim Nat {1} (λ k. (P : Fin k → Type 0) → ((x : Fin k) → Dec (P x)) → Dec ((x : Fin k) → P x))
+  (λ P d. yes (λ x. emptyElim0 (P x) x))
+  (λ k ih P d. elim Dec {0} (P (finFirst k)) (λ _. Dec ((x : Fin (natSucc k)) → P x))
+    (λ p. elim Dec {0} ((y : Fin k) → P (finNext k y)) (λ _. Dec ((x : Fin (natSucc k)) → P x))
+      (λ q. yes (λ x. elim Option {0} (Fin k) (λ o. P o) p (λ y. q y) x))
+      (λ n2. no (λ all. n2 (λ y. all (finNext k y))))
+      (ih (λ x. P (finNext k x)) (λ x. d (finNext k x))))
+    (λ neg. no (λ all. neg (all (finFirst k))))
+    (d (finFirst k))) n
+
+data Either (A : Type 0) (B : Type 0) : Type 0 where
+  inl : A → Either A B
+  inr : B → Either A B
+
+data List (A : Type 0) : Type 0 where
+  nil : List A
+  cons : A → List A → List A
+
+listMap : (A B : Type 0) → (A → B) → List A → List B
+listMap = λ A B f l. elim List {0} A (λ _. List B) nil (λ y ys r. cons (f y) r) l
+
+listMember : (A : Type 0) → A → List A → Type 0
+listMember = λ A x l. elim List {1} A (λ _. Type 0) Empty (λ y ys r. Either (Path A x y) r) l
+
+listMemberMap : (A B : Type 0) (f : A → B) (x : A) (l : List A) → listMember A x l → listMember B (f x) (listMap A B f l)
+listMemberMap = λ A B f x l. elim List {0} A (λ t. listMember A x t → listMember B (f x) (listMap A B f t))
+  (λ m. m)
+  (λ y ys ih m. elim Either {0} (Path A x y) (listMember A x ys) (λ _. Either (Path B (f x) (f y)) (listMember B (f x) (listMap A B f ys)))
+    (λ p. inl (pathApply A B f x y p)) (λ r. inr (ih r)) m) l
+
+-- finEnum n lists Fin n explicitly: none first, then the image of the enumeration of the predecessor under some
+finEnum : (n : Nat) → List (Fin n)
+finEnum = λ n. elim Nat {0} (λ k. List (Fin k)) nil (λ k r. cons (finFirst k) (listMap (Fin k) (Fin (natSucc k)) (finNext k) r)) n
+
+finEnumComplete : (n : Nat) (x : Fin n) → listMember (Fin n) x (finEnum n)
+finEnumComplete = λ n. elim Nat {0} (λ k. (x : Fin k) → listMember (Fin k) x (finEnum k))
+  (λ x. emptyElim0 Empty x)
+  (λ k ih x. elim Option {0} (Fin k) (λ o. listMember (Fin (natSucc k)) o (finEnum (natSucc k)))
+    (inl (pathRefl (Fin (natSucc k)) (finFirst k)))
+    (λ y. inr (listMemberMap (Fin k) (Fin (natSucc k)) (finNext k) y (finEnum k) (ih y))) x) n
+
+-- 6. Transpositions on a type with decidable equality
+transposeInner : (A : Type 0) → ((x y : A) → Dec (Path A x y)) → (x y v : A) → Dec (Path A v y) → A
+transposeInner = λ A decide x y v d. elim Dec {0} (Path A v y) (λ _. A) (λ _. x) (λ _. v) d
+
+transposeStep : (A : Type 0) → ((x y : A) → Dec (Path A x y)) → (x y v : A) → Dec (Path A v x) → A
+transposeStep = λ A decide x y v d. elim Dec {0} (Path A v x) (λ _. A) (λ _. y) (λ _. transposeInner A decide x y v (decide v y)) d
+
+transposition : (A : Type 0) → ((x y : A) → Dec (Path A x y)) → (x y : A) → A → A
+transposition = λ A decide x y v. transposeStep A decide x y v (decide v x)
+
+transposeInnerYes : (A : Type 0) (decide : (x y : A) → Dec (Path A x y)) (x y v : A) → Path A v y → (d : Dec (Path A v y)) → Path A (transposeInner A decide x y v d) x
+transposeInnerYes = λ A decide x y v q d. elim Dec {0} (Path A v y) (λ e. Path A (transposeInner A decide x y v e) x) (λ _. pathRefl A x) (λ neg. emptyElim0 (Path A v x) (neg q)) d
+
+transposeInnerNo : (A : Type 0) (decide : (x y : A) → Dec (Path A x y)) (x y v : A) → (Path A v y → Empty) → (d : Dec (Path A v y)) → Path A (transposeInner A decide x y v d) v
+transposeInnerNo = λ A decide x y v n d. elim Dec {0} (Path A v y) (λ e. Path A (transposeInner A decide x y v e) v) (λ q. emptyElim0 (Path A x v) (n q)) (λ _. pathRefl A v) d
+
+transposeStepYes : (A : Type 0) (decide : (x y : A) → Dec (Path A x y)) (x y v : A) → Path A v x → (d : Dec (Path A v x)) → Path A (transposeStep A decide x y v d) y
+transposeStepYes = λ A decide x y v p d. elim Dec {0} (Path A v x) (λ e. Path A (transposeStep A decide x y v e) y) (λ _. pathRefl A y) (λ neg. emptyElim0 (Path A (transposeInner A decide x y v (decide v y)) y) (neg p)) d
+
+transposeStepNo : (A : Type 0) (decide : (x y : A) → Dec (Path A x y)) (x y v : A) → (Path A v x → Empty) → (d : Dec (Path A v x)) → Path A (transposeStep A decide x y v d) (transposeInner A decide x y v (decide v y))
+transposeStepNo = λ A decide x y v n d. elim Dec {0} (Path A v x) (λ e. Path A (transposeStep A decide x y v e) (transposeInner A decide x y v (decide v y))) (λ p. emptyElim0 (Path A y (transposeInner A decide x y v (decide v y))) (n p)) (λ _. pathRefl A (transposeInner A decide x y v (decide v y))) d
+
+transpositionFirst : (A : Type 0) (decide : (x y : A) → Dec (Path A x y)) (x y : A) → Path A (transposition A decide x y x) y
+transpositionFirst = λ A decide x y. transposeStepYes A decide x y x (pathRefl A x) (decide x x)
+
+transpositionSecond : (A : Type 0) (decide : (x y : A) → Dec (Path A x y)) (x y : A) → Path A (transposition A decide x y y) x
+transpositionSecond = λ A decide x y. elim Dec {0} (Path A y x) (λ e. Path A (transposeStep A decide x y y e) x)
+  (λ p. p)
+  (λ n. transposeInnerYes A decide x y y (pathRefl A y) (decide y y))
+  (decide y x)
+
+transpositionOther : (A : Type 0) (decide : (x y : A) → Dec (Path A x y)) (x y v : A) → (Path A v x → Empty) → (Path A v y → Empty) → Path A (transposition A decide x y v) v
+transpositionOther = λ A decide x y v nx ny. pathCompose A (transposition A decide x y v) (transposeInner A decide x y v (decide v y)) v (transposeStepNo A decide x y v nx (decide v x)) (transposeInnerNo A decide x y v ny (decide v y))
+
+transpositionInvolutive : (A : Type 0) (decide : (x y : A) → Dec (Path A x y)) (x y v : A) → Path A (transposition A decide x y (transposition A decide x y v)) v
+transpositionInvolutive = λ A decide x y v. elim Dec {0} (Path A v x) (λ _. Path A (transposition A decide x y (transposition A decide x y v)) v)
+  (λ p. pathCompose A (transposition A decide x y (transposition A decide x y v)) (transposition A decide x y y) v
+          (pathApply A A (transposition A decide x y) (transposition A decide x y v) y (transposeStepYes A decide x y v p (decide v x)))
+          (pathCompose A (transposition A decide x y y) x v (transpositionSecond A decide x y) (pathInverse A v x p)))
+  (λ nx. elim Dec {0} (Path A v y) (λ _. Path A (transposition A decide x y (transposition A decide x y v)) v)
+    (λ q. pathCompose A (transposition A decide x y (transposition A decide x y v)) (transposition A decide x y x) v
+            (pathApply A A (transposition A decide x y) (transposition A decide x y v) x (pathCompose A (transposition A decide x y v) (transposeInner A decide x y v (decide v y)) x (transposeStepNo A decide x y v nx (decide v x)) (transposeInnerYes A decide x y v q (decide v y))))
+            (pathCompose A (transposition A decide x y x) y v (transpositionFirst A decide x y) (pathInverse A v y q)))
+    (λ ny. pathCompose A (transposition A decide x y (transposition A decide x y v)) (transposition A decide x y v) v
+            (pathApply A A (transposition A decide x y) (transposition A decide x y v) v (transpositionOther A decide x y v nx ny))
+            (transpositionOther A decide x y v nx ny))
+    (decide v y))
+  (decide v x)
+
+-- 7. Permutations as equivalences with both inverse laws
+record Permutation (A : Type 0) : Type 0 where
+  forward : A → A
+  backward : A → A
+  leftInverse : (x : A) → Path A (backward (forward x)) x
+  rightInverse : (y : A) → Path A (forward (backward y)) y
+
+permutationIdentity : (A : Type 0) → Permutation A
+permutationIdentity = λ A. record {forward = λ x. x; backward = λ x. x; leftInverse = λ x. pathRefl A x; rightInverse = λ y. pathRefl A y}
+
+permutationInverse : (A : Type 0) → Permutation A → Permutation A
+permutationInverse = λ A p. record {forward = p.backward; backward = p.forward; leftInverse = p.rightInverse; rightInverse = p.leftInverse}
+
+-- first p, then q
+permutationCompose : (A : Type 0) → Permutation A → Permutation A → Permutation A
+permutationCompose = λ A p q. record {
+  forward = λ x. q.forward (p.forward x);
+  backward = λ y. p.backward (q.backward y);
+  leftInverse = λ x. pathCompose A (p.backward (q.backward (q.forward (p.forward x)))) (p.backward (p.forward x)) x (pathApply A A p.backward (q.backward (q.forward (p.forward x))) (p.forward x) (q.leftInverse (p.forward x))) (p.leftInverse x);
+  rightInverse = λ y. pathCompose A (q.forward (p.forward (p.backward (q.backward y)))) (q.forward (q.backward y)) y (pathApply A A q.forward (p.forward (p.backward (q.backward y))) (q.backward y) (p.rightInverse (q.backward y))) (q.rightInverse y)}
+
+permutationInverseData : (A : Type 0) (p : Permutation A) → InverseData A A p.forward
+permutationInverseData = λ A p. record {inverse = p.backward; leftInverse = p.leftInverse; rightInverse = p.rightInverse}
+
+permutationEquivalence : (A : Type 0) → Permutation A → Equivalence A A
+permutationEquivalence = λ A p. record {map = p.forward; isEquivalence = inverseToEquiv A A p.forward (permutationInverseData A p)}
+
+involutionPermutation : (A : Type 0) (t : A → A) → ((x : A) → Path A (t (t x)) x) → Permutation A
+involutionPermutation = λ A t inv. record {forward = t; backward = t; leftInverse = inv; rightInverse = inv}
+
+transpositionPermutation : (A : Type 0) (decide : (x y : A) → Dec (Path A x y)) (x y : A) → Permutation A
+transpositionPermutation = λ A decide x y. involutionPermutation A (transposition A decide x y) (transpositionInvolutive A decide x y)
+
+finTransposition : (n : Nat) (x y : Fin n) → Permutation (Fin n)
+finTransposition = λ n. transpositionPermutation (Fin n) (finDec n)
+
+optionMapOption : (A B : Type 0) → (A → B) → Option A → Option B
+optionMapOption = λ A B f o. elim Option {0} A (λ _. Option B) none (λ a. some (f a)) o
+
+-- A permutation of A lifts to Option A (the new element fixed); this is the step from Fin n to Fin (n+1)
+permutationLift : (A : Type 0) → Permutation A → Permutation (Option A)
+permutationLift = λ A p. record {
+  forward = optionMapOption A A p.forward;
+  backward = optionMapOption A A p.backward;
+  leftInverse = λ o. elim Option {0} A (λ t. Path (Option A) (optionMapOption A A p.backward (optionMapOption A A p.forward t)) t) (pathRefl (Option A) none) (λ a. pathApply A (Option A) (λ z. some z) (p.backward (p.forward a)) a (p.leftInverse a)) o;
+  rightInverse = λ o. elim Option {0} A (λ t. Path (Option A) (optionMapOption A A p.forward (optionMapOption A A p.backward t)) t) (pathRefl (Option A) none) (λ a. pathApply A (Option A) (λ z. some z) (p.forward (p.backward a)) a (p.rightInverse a)) o}
+
+-- 8. Composition of inverse data and injectivity helpers
+inverseDataCompose : (A B C : Type 0) (f : A → B) (g : B → C) → InverseData A B f → InverseData B C g → InverseData A C (λ x. g (f x))
+inverseDataCompose = λ A B C f g d1 d2. record {
+  inverse = λ z. d1.inverse (d2.inverse z);
+  leftInverse = λ x. pathCompose A (d1.inverse (d2.inverse (g (f x)))) (d1.inverse (f x)) x (pathApply B A d1.inverse (d2.inverse (g (f x))) (f x) (d2.leftInverse (f x))) (d1.leftInverse x);
+  rightInverse = λ z. pathCompose C (g (f (d1.inverse (d2.inverse z)))) (g (d2.inverse z)) z (pathApply B C g (f (d1.inverse (d2.inverse z))) (d2.inverse z) (d1.rightInverse (d2.inverse z))) (d2.rightInverse z)}
+
+inverseDataSymmetric : (A B : Type 0) (f : A → B) (d : InverseData A B f) → InverseData B A d.inverse
+inverseDataSymmetric = λ A B f d. record {inverse = f; leftInverse = d.rightInverse; rightInverse = d.leftInverse}
+
+injectiveCompose : (A B C : Type 0) (f : A → B) (g : B → C) → Injective A B f → Injective B C g → Injective A C (λ x. g (f x))
+injectiveCompose = λ A B C f g i j x y p. i x y (j (f x) (f y) p)
+
+permutationInjective : (A : Type 0) (p : Permutation A) → Injective A A p.forward
+permutationInjective = λ A p. inverseInjective A A p.forward (permutationInverseData A p)
+
+emptyIsProp : isProp Empty
+emptyIsProp = λ x y. emptyElim0 (Path Empty x y) x
+
+finOneIsProp : isProp (Fin (natSucc natZero))
+finOneIsProp = λ x y. elim Option {0} Empty (λ a. (b : Option Empty) → Path (Option Empty) a b) (λ b. elim Option {0} Empty (λ z. Path (Option Empty) none z) (pathRefl (Option Empty) none) (λ z. emptyElim0 (Path (Option Empty) none (some z)) z) b) (λ z b. emptyElim0 (Path (Option Empty) (some z) b) z) x y
+
+-- 9. Representatives and class maps: truncations of finite graphs against Fin k
+record ClassData (X : Type 0) (k : Nat) : Type 0 where
+  cls : X → Fin k
+  rep : Fin k → X
+  clsRep : (i : Fin k) → Path (Fin k) (cls (rep i)) i
+  repCls : (x : X) → Path (SetTrunc X) (setInc (rep (cls x))) (setInc x)
+
+classForward : (X : Type 0) (k : Nat) → ClassData X k → SetTrunc X → Fin k
+classForward = λ X k c. setTruncRec X (Fin k) (finIsSet k) c.cls
+
+classBackward : (X : Type 0) (k : Nat) → ClassData X k → Fin k → SetTrunc X
+classBackward = λ X k c i. setInc (c.rep i)
+
+classLeftInverse : (X : Type 0) (k : Nat) (c : ClassData X k) (t : SetTrunc X) → Path (SetTrunc X) (classBackward X k c (classForward X k c t)) t
+classLeftInverse = λ X k c t. setTruncElim X (λ u. Path (SetTrunc X) (classBackward X k c (classForward X k c u)) u) (λ u. propIsSet (Path (SetTrunc X) (classBackward X k c (classForward X k c u)) u) (setTruncIsSet X (classBackward X k c (classForward X k c u)) u)) (λ x. c.repCls x) t
+
+classInverseData : (X : Type 0) (k : Nat) (c : ClassData X k) → InverseData (SetTrunc X) (Fin k) (classForward X k c)
+classInverseData = λ X k c. record {inverse = classBackward X k c; leftInverse = classLeftInverse X k c; rightInverse = λ i. c.clsRep i}
+
+setTruncClassEquivalence : (X : Type 0) (k : Nat) → ClassData X k → Equivalence (SetTrunc X) (Fin k)
+setTruncClassEquivalence = λ X k c. record {map = classForward X k c; isEquivalence = inverseToEquiv (SetTrunc X) (Fin k) (classForward X k c) (classInverseData X k c)}
+
+-- Proposition truncations: first point and squash
+propTruncInhabitedInverseData : (X : Type 0) (x0 : X) → InverseData (PropTrunc X) (Fin (natSucc natZero)) (λ _. finFirst natZero)
+propTruncInhabitedInverseData = λ X x0. record {inverse = λ _. propInc x0; leftInverse = λ t. propTruncIsProp X (propInc x0) t; rightInverse = λ i. finOneIsProp (finFirst natZero) i}
+
+propTruncInhabitedEquivalence : (X : Type 0) → X → Equivalence (PropTrunc X) (Fin (natSucc natZero))
+propTruncInhabitedEquivalence = λ X x0. record {map = λ _. finFirst natZero; isEquivalence = inverseToEquiv (PropTrunc X) (Fin (natSucc natZero)) (λ _. finFirst natZero) (propTruncInhabitedInverseData X x0)}
+
+propTruncEmptyInverseData : (X : Type 0) (neg : X → Empty) → InverseData (PropTrunc X) (Fin natZero) (propTruncRec X Empty emptyIsProp neg)
+propTruncEmptyInverseData = λ X neg. record {inverse = λ i. emptyElim0 (PropTrunc X) i; leftInverse = λ t. emptyElim0 (Path (PropTrunc X) (emptyElim0 (PropTrunc X) (propTruncRec X Empty emptyIsProp neg t)) t) (propTruncRec X Empty emptyIsProp neg t); rightInverse = λ i. emptyElim0 (Path Empty (propTruncRec X Empty emptyIsProp neg (emptyElim0 (PropTrunc X) i)) i) i}
+
+propTruncEmptyEquivalence : (X : Type 0) → (X → Empty) → Equivalence (PropTrunc X) (Fin natZero)
+propTruncEmptyEquivalence = λ X neg. record {map = propTruncRec X Empty emptyIsProp neg; isEquivalence = inverseToEquiv (PropTrunc X) (Fin natZero) (propTruncRec X Empty emptyIsProp neg) (propTruncEmptyInverseData X neg)}
+
+-- Two inhabited propositions have equivalent truncations
+propTruncInhabitedPairInverseData : (X Y : Type 0) (x0 : X) (y0 : Y) → InverseData (PropTrunc X) (PropTrunc Y) (λ _. propInc y0)
+propTruncInhabitedPairInverseData = λ X Y x0 y0. record {inverse = λ _. propInc x0; leftInverse = λ t. propTruncIsProp X (propInc x0) t; rightInverse = λ t. propTruncIsProp Y (propInc y0) t}
+
+propTruncInhabitedPairEquivalence : (X Y : Type 0) → X → Y → Equivalence (PropTrunc X) (PropTrunc Y)
+propTruncInhabitedPairEquivalence = λ X Y x0 y0. record {map = λ _. propInc y0; isEquivalence = inverseToEquiv (PropTrunc X) (PropTrunc Y) (λ _. propInc y0) (propTruncInhabitedPairInverseData X Y x0 y0)}
+
+-- 10. Cardinality obstruction for the finite recipe
+classToFinInjective : (X : Type 0) (k : Nat) (c : ClassData X k) → Injective (Fin k) (SetTrunc X) (classBackward X k c)
+classToFinInjective = λ X k c. inverseInjective (Fin k) (SetTrunc X) (classBackward X k c) (inverseDataSymmetric (SetTrunc X) (Fin k) (classForward X k c) (classInverseData X k c))
+
+classFromTruncInjective : (X : Type 0) (k : Nat) (c : ClassData X k) → Injective (SetTrunc X) (Fin k) (classForward X k c)
+classFromTruncInjective = λ X k c. inverseInjective (SetTrunc X) (Fin k) (classForward X k c) (classInverseData X k c)
+
+-- A proposed injective map between the truncations, conjugated by the class equivalences, is an injection Fin k1 -> Fin k2
+classConjugateInjective : (X Y : Type 0) (k1 k2 : Nat) (c1 : ClassData X k1) (c2 : ClassData Y k2) (f : SetTrunc X → SetTrunc Y) → Injective (SetTrunc X) (SetTrunc Y) f → Injective (Fin k1) (Fin k2) (λ i. classForward Y k2 c2 (f (classBackward X k1 c1 i)))
+classConjugateInjective = λ X Y k1 k2 c1 c2 f inj. injectiveCompose (Fin k1) (SetTrunc Y) (Fin k2) (λ i. f (classBackward X k1 c1 i)) (classForward Y k2 c2) (injectiveCompose (Fin k1) (SetTrunc X) (SetTrunc Y) (classBackward X k1 c1) f (classToFinInjective X k1 c1) inj) (classFromTruncInjective Y k2 c2)
+
+-- Smaller target: no injection (a fortiori no equivalence)
+classInjectionNotLarger : (X Y : Type 0) (k1 k2 : Nat) (c1 : ClassData X k1) (c2 : ClassData Y k2) → ltNat k2 k1 → (f : SetTrunc X → SetTrunc Y) → Injective (SetTrunc X) (SetTrunc Y) f → Empty
+classInjectionNotLarger = λ X Y k1 k2 c1 c2 lt f inj. finNoInjectionLt k2 k1 lt (λ i. classForward Y k2 c2 (f (classBackward X k1 c1 i))) (classConjugateInjective X Y k1 k2 c1 c2 f inj)
+
+classCardinalityObstruction : (X Y : Type 0) (k1 k2 : Nat) (c1 : ClassData X k1) (c2 : ClassData Y k2) → Equivalence (SetTrunc X) (SetTrunc Y) → Path Nat k1 k2
+classCardinalityObstruction = λ X Y k1 k2 c1 c2 e. finMutualInjectionsEqualSize k1 k2
+  (λ i. classForward Y k2 c2 (e.map (classBackward X k1 c1 i)))
+  (λ j. classForward X k1 c1 (equivalenceInverse (SetTrunc X) (SetTrunc Y) e.map e.isEquivalence (classBackward Y k2 c2 j)))
+  (classConjugateInjective X Y k1 k2 c1 c2 e.map (equivalenceInjective (SetTrunc X) (SetTrunc Y) e.map e.isEquivalence))
+  (classConjugateInjective Y X k2 k1 c2 c1 (equivalenceInverse (SetTrunc X) (SetTrunc Y) e.map e.isEquivalence) (equivalenceInjective (SetTrunc Y) (SetTrunc X) (equivalenceInverse (SetTrunc X) (SetTrunc Y) e.map e.isEquivalence) (equivalenceSymmetric (SetTrunc X) (SetTrunc Y) e.map e.isEquivalence)))
+
+classCardinalityMismatch : (X Y : Type 0) (k1 k2 : Nat) (c1 : ClassData X k1) (c2 : ClassData Y k2) → (Path Nat k1 k2 → Empty) → Equivalence (SetTrunc X) (SetTrunc Y) → Empty
+classCardinalityMismatch = λ X Y k1 k2 c1 c2 neq e. neq (classCardinalityObstruction X Y k1 k2 c1 c2 e)
+
+-- Set truncation equivalent to a proposition truncation (R06): the class set is a proposition
+classSetPropObstruction : (X Y : Type 0) (k : Nat) (c : ClassData X k) → Equivalence (SetTrunc X) (PropTrunc Y) → isProp (Fin k)
+classSetPropObstruction = λ X Y k c e. propInvariantUnderEquivalence (Fin k) (SetTrunc X) (classBackward X k c) (equivalenceSymmetric (SetTrunc X) (Fin k) (classForward X k c) (setTruncClassEquivalence X k c).isEquivalence) (propInvariantUnderEquivalence (SetTrunc X) (PropTrunc Y) e.map e.isEquivalence (propTruncIsProp Y))
+
+classSetPropTwoClasses : (X Y : Type 0) (n : Nat) (c : ClassData X (natSucc (natSucc n))) → Equivalence (SetTrunc X) (PropTrunc Y) → Empty
+classSetPropTwoClasses = λ X Y n c e. finNotPropTwo n (classSetPropObstruction X Y (natSucc (natSucc n)) c e)
+
+-- 11. Marked-class compatibility
+record MarkCompatible (r : Nat) (k1 : Nat) (k2 : Nat) (src : Fin r → Fin k1) (dst : Fin r → Fin k2) : Type 0 where
+  srcToDst : (s t : Fin r) → Path (Fin k1) (src s) (src t) → Path (Fin k2) (dst s) (dst t)
+  dstToSrc : (s t : Fin r) → Path (Fin k2) (dst s) (dst t) → Path (Fin k1) (src s) (src t)
+
+markCompatibleTail : (r k1 k2 : Nat) (src : Fin (natSucc r) → Fin k1) (dst : Fin (natSucc r) → Fin k2) → MarkCompatible (natSucc r) k1 k2 src dst → MarkCompatible r k1 k2 (λ s. src (finNext r s)) (λ s. dst (finNext r s))
+markCompatibleTail = λ r k1 k2 src dst c. record {srcToDst = λ s t. c.srcToDst (finNext r s) (finNext r t); dstToSrc = λ s t. c.dstToSrc (finNext r s) (finNext r t)}
+
+MarksExtend : (r k : Nat) → (Fin r → Fin k) → (Fin r → Fin k) → Type 0
+MarksExtend = λ r k src dst. Sigma (Permutation (Fin k)) (λ π. (s : Fin r) → Path (Fin k) (π.forward (src s)) (dst s))
+
+-- Extend the class pairs (src s, dst s) in public (index) order to a permutation of Fin k: one transposition per new pair
+extendMarksToPermutation : (r k : Nat) (src dst : Fin r → Fin k) → MarkCompatible r k k src dst → MarksExtend r k src dst
+extendMarksToPermutation = λ r k. elim Nat {0} (λ q. (src dst : Fin q → Fin k) → MarkCompatible q k k src dst → MarksExtend q k src dst)
+  (λ src dst c. record {fst = permutationIdentity (Fin k); snd = λ s. emptyElim0 (Path (Fin k) (src s) (dst s)) s})
+  (λ q ih src dst c.
+    let i : Fin k = src (finFirst q) in
+    let j : Fin k = dst (finFirst q) in
+    let prev : MarksExtend q k (λ s. src (finNext q s)) (λ s. dst (finNext q s)) = ih (λ s. src (finNext q s)) (λ s. dst (finNext q s)) (markCompatibleTail q k k src dst c) in
+    let p0 : Permutation (Fin k) = prev.fst in
+    let h0 : (s : Fin q) → Path (Fin k) (p0.forward (src (finNext q s))) (dst (finNext q s)) = prev.snd in
+    elim Dec {0} (Sigma (Fin q) (λ s. Path (Fin k) (src (finNext q s)) i)) (λ _. MarksExtend (natSucc q) k src dst)
+      (λ found. record {fst = p0; snd = λ s. elim Option {0} (Fin q) (λ o. Path (Fin k) (p0.forward (src o)) (dst o))
+          (pathCompose (Fin k) (p0.forward i) (p0.forward (src (finNext q found.fst))) (dst (finFirst q))
+            (pathApply (Fin k) (Fin k) p0.forward i (src (finNext q found.fst)) (pathInverse (Fin k) (src (finNext q found.fst)) i found.snd))
+            (pathCompose (Fin k) (p0.forward (src (finNext q found.fst))) (dst (finNext q found.fst)) (dst (finFirst q)) (h0 found.fst) (c.srcToDst (finNext q found.fst) (finFirst q) found.snd)))
+          (λ t. h0 t) s})
+      (λ notFound.
+        let a : Fin k = p0.forward i in
+        let tau : Fin k → Fin k = transposition (Fin k) (finDec k) a j in
+        record {fst = permutationCompose (Fin k) p0 (finTransposition k a j); snd = λ s. elim Option {0} (Fin q) (λ o. Path (Fin k) (tau (p0.forward (src o))) (dst o))
+          (transpositionFirst (Fin k) (finDec k) a j)
+          (λ t. pathCompose (Fin k) (tau (p0.forward (src (finNext q t)))) (tau (dst (finNext q t))) (dst (finNext q t))
+                  (pathApply (Fin k) (Fin k) tau (p0.forward (src (finNext q t))) (dst (finNext q t)) (h0 t))
+                  (transpositionOther (Fin k) (finDec k) a j (dst (finNext q t))
+                    (λ e. notFound (record {fst = t; snd = permutationInjective (Fin k) p0 (src (finNext q t)) i (pathCompose (Fin k) (p0.forward (src (finNext q t))) (dst (finNext q t)) (p0.forward i) (h0 t) e)}))
+                    (λ e. notFound (record {fst = t; snd = c.dstToSrc (finNext q t) (finFirst q) e}))))
+          s})
+      (finExistsDec q (λ s. Path (Fin k) (src (finNext q s)) i) (λ s. finDec k (src (finNext q s)) i))) r
+
+marksPermutationCompatible : (r k : Nat) (src dst : Fin r → Fin k) (p : Permutation (Fin k)) → ((s : Fin r) → Path (Fin k) (p.forward (src s)) (dst s)) → MarkCompatible r k k src dst
+marksPermutationCompatible = λ r k src dst p h. record {
+  srcToDst = λ s t e. pathCompose (Fin k) (dst s) (p.forward (src s)) (dst t) (pathInverse (Fin k) (p.forward (src s)) (dst s) (h s)) (pathCompose (Fin k) (p.forward (src s)) (p.forward (src t)) (dst t) (pathApply (Fin k) (Fin k) p.forward (src s) (src t) e) (h t));
+  dstToSrc = λ s t e. permutationInjective (Fin k) p (src s) (src t) (pathCompose (Fin k) (p.forward (src s)) (dst s) (p.forward (src t)) (h s) (pathCompose (Fin k) (dst s) (dst t) (p.forward (src t)) e (pathInverse (Fin k) (p.forward (src t)) (dst t) (h t))))}
+
+-- Class equivalences compose with a permutation of the class set
+markedClassInverseData : (X Y : Type 0) (k : Nat) (c1 : ClassData X k) (c2 : ClassData Y k) (p : Permutation (Fin k)) → InverseData (SetTrunc X) (SetTrunc Y) (λ t. classBackward Y k c2 (p.forward (classForward X k c1 t)))
+markedClassInverseData = λ X Y k c1 c2 p. inverseDataCompose (SetTrunc X) (Fin k) (SetTrunc Y) (λ t. p.forward (classForward X k c1 t)) (classBackward Y k c2) (inverseDataCompose (SetTrunc X) (Fin k) (Fin k) (classForward X k c1) p.forward (classInverseData X k c1) (permutationInverseData (Fin k) p)) (inverseDataSymmetric (SetTrunc Y) (Fin k) (classForward Y k c2) (classInverseData Y k c2))
+
+markedClassEquivalence : (X Y : Type 0) (k : Nat) (c1 : ClassData X k) (c2 : ClassData Y k) (p : Permutation (Fin k)) → Equivalence (SetTrunc X) (SetTrunc Y)
+markedClassEquivalence = λ X Y k c1 c2 p. record {map = λ t. classBackward Y k c2 (p.forward (classForward X k c1 t)); isEquivalence = inverseToEquiv (SetTrunc X) (SetTrunc Y) (λ t. classBackward Y k c2 (p.forward (classForward X k c1 t))) (markedClassInverseData X Y k c1 c2 p)}
+
+markedClassMarking : (X Y : Type 0) (k : Nat) (c1 : ClassData X k) (c2 : ClassData Y k) (p : Permutation (Fin k)) (r : Nat) (mx : Fin r → X) (my : Fin r → Y) → ((s : Fin r) → Path (Fin k) (p.forward (c1.cls (mx s))) (c2.cls (my s))) → (s : Fin r) → Path (SetTrunc Y) ((markedClassEquivalence X Y k c1 c2 p).map (setInc (mx s))) (setInc (my s))
+markedClassMarking = λ X Y k c1 c2 p r mx my h s. pathCompose (SetTrunc Y) (setInc (c2.rep (p.forward (c1.cls (mx s))))) (setInc (c2.rep (c2.cls (my s)))) (setInc (my s)) (pathApply (Fin k) (SetTrunc Y) (λ i. setInc (c2.rep i)) (p.forward (c1.cls (mx s))) (c2.cls (my s)) (h s)) (c2.repCls (my s))
+
+-- The finite recipe's positive branch: compatible marks give a marked equivalence of the truncations
+finiteMarkedClassEquivalence : (X Y : Type 0) (k : Nat) (c1 : ClassData X k) (c2 : ClassData Y k) (r : Nat) (mx : Fin r → X) (my : Fin r → Y) → MarkCompatible r k k (λ s. c1.cls (mx s)) (λ s. c2.cls (my s)) → Sigma (Equivalence (SetTrunc X) (SetTrunc Y)) (λ e. (s : Fin r) → Path (SetTrunc Y) (e.map (setInc (mx s))) (setInc (my s)))
+finiteMarkedClassEquivalence = λ X Y k c1 c2 r mx my c.
+  let ext : MarksExtend r k (λ s. c1.cls (mx s)) (λ s. c2.cls (my s)) = extendMarksToPermutation r k (λ s. c1.cls (mx s)) (λ s. c2.cls (my s)) c in
+  record {fst = markedClassEquivalence X Y k c1 c2 ext.fst; snd = markedClassMarking X Y k c1 c2 ext.fst r mx my ext.snd}
+
+classMerelyEqual : (X : Type 0) (k : Nat) (c : ClassData X k) (x y : X) → Path (Fin k) (c.cls x) (c.cls y) → Path (SetTrunc X) (setInc x) (setInc y)
+classMerelyEqual = λ X k c x y p. pathCompose (SetTrunc X) (setInc x) (setInc (c.rep (c.cls x))) (setInc y) (pathInverse (SetTrunc X) (setInc (c.rep (c.cls x))) (setInc x) (c.repCls x)) (pathCompose (SetTrunc X) (setInc (c.rep (c.cls x))) (setInc (c.rep (c.cls y))) (setInc y) (pathApply (Fin k) (SetTrunc X) (λ i. setInc (c.rep i)) (c.cls x) (c.cls y) p) (c.repCls y))
+
+classOfMerelyEqual : (X : Type 0) (k : Nat) (c : ClassData X k) (x y : X) → Path (SetTrunc X) (setInc x) (setInc y) → Path (Fin k) (c.cls x) (c.cls y)
+classOfMerelyEqual = λ X k c x y p. pathApply (SetTrunc X) (Fin k) (classForward X k c) (setInc x) (setInc y) p
+
+-- The finite recipe's negative branch: any marked equivalence forces the class-level compatibility (conflicting marks give N)
+markedEquivalenceCompatible : (X Y : Type 0) (k1 k2 : Nat) (c1 : ClassData X k1) (c2 : ClassData Y k2) (r : Nat) (mx : Fin r → X) (my : Fin r → Y) (e : Equivalence (SetTrunc X) (SetTrunc Y)) → ((s : Fin r) → Path (SetTrunc Y) (e.map (setInc (mx s))) (setInc (my s))) → MarkCompatible r k1 k2 (λ s. c1.cls (mx s)) (λ s. c2.cls (my s))
+markedEquivalenceCompatible = λ X Y k1 k2 c1 c2 r mx my e m. record {
+  srcToDst = λ s t p. classOfMerelyEqual Y k2 c2 (my s) (my t)
+    (pathCompose (SetTrunc Y) (setInc (my s)) (e.map (setInc (mx s))) (setInc (my t))
+      (pathInverse (SetTrunc Y) (e.map (setInc (mx s))) (setInc (my s)) (m s))
+      (pathCompose (SetTrunc Y) (e.map (setInc (mx s))) (e.map (setInc (mx t))) (setInc (my t))
+        (pathApply (SetTrunc X) (SetTrunc Y) e.map (setInc (mx s)) (setInc (mx t)) (classMerelyEqual X k1 c1 (mx s) (mx t) p))
+        (m t)));
+  dstToSrc = λ s t p. classOfMerelyEqual X k1 c1 (mx s) (mx t)
+    (equivalenceInjective (SetTrunc X) (SetTrunc Y) e.map e.isEquivalence (setInc (mx s)) (setInc (mx t))
+      (pathCompose (SetTrunc Y) (e.map (setInc (mx s))) (setInc (my s)) (e.map (setInc (mx t))) (m s)
+        (pathCompose (SetTrunc Y) (setInc (my s)) (setInc (my t)) (e.map (setInc (mx t))) (classMerelyEqual Y k2 c2 (my s) (my t) p) (pathInverse (SetTrunc Y) (e.map (setInc (mx t))) (setInc (my t)) (m t)))))}
+
+-- Marking kit form for one exported point: MarkedEquiv of the markings layer
+finiteMarkedPointEquivalence : (X Y : Type 0) (e : Equivalence (SetTrunc X) (SetTrunc Y)) (x : X) (y : Y) → Path (SetTrunc Y) (e.map (setInc x)) (setInc y) → MarkedEquiv pointMarkingKit (SetTrunc X) (SetTrunc Y) (record {v = setInc x}) (record {v = setInc y})
+finiteMarkedPointEquivalence = λ X Y e x y h. record {map = e.map; isEq = e.isEquivalence; marking = pointMarkingSetExtend (SetTrunc Y) (setTruncIsSet Y) (pointMarkingMap (SetTrunc X) (SetTrunc Y) e.map (record {v = setInc x})) (record {v = setInc y}) h}
+
+-- 12. The pigeonhole restriction is "swap, then remove none"
+-- optionSwap B decide a is the transposition of a and none on Option B
+optionSwap : (B : Type 0) → ((x y : B) → Dec (Path B x y)) → Option B → Option B → Option B
+optionSwap = λ B decide a. transposition (Option B) (optionDec B decide) a none
+
+restrictAuxSwap : (B : Type 0) (decide : (x y : B) → Dec (Path B x y)) (a v : Option B) (neq : Path (Option B) v a → Empty) → Path (Option B) (some (restrictAux B a v neq)) (optionSwap B decide a v)
+restrictAuxSwap = λ B decide a. elim Option {0} B (λ t. (v : Option B) (neq : Path (Option B) v t → Empty) → Path (Option B) (some (restrictAux B t v neq)) (optionSwap B decide t v))
+  (λ v. elim Option {0} B (λ w. (neq : Path (Option B) w none → Empty) → Path (Option B) (some (restrictAux B none w neq)) (optionSwap B decide none w))
+    (λ neq. emptyElim0 (Path (Option B) (some (restrictAux B none none neq)) (optionSwap B decide none none)) (neq (pathRefl (Option B) none)))
+    (λ y neq. pathInverse (Option B) (optionSwap B decide none (some y)) (some y) (transpositionOther (Option B) (optionDec B decide) none none (some y) (optionSomeNotNone B y) (optionSomeNotNone B y)))
+    v)
+  (λ b v. elim Option {0} B (λ w. (neq : Path (Option B) w (some b) → Empty) → Path (Option B) (some (restrictAux B (some b) w neq)) (optionSwap B decide (some b) w))
+    (λ neq. pathInverse (Option B) (optionSwap B decide (some b) none) (some b) (transpositionSecond (Option B) (optionDec B decide) (some b) none))
+    (λ y neq. pathInverse (Option B) (optionSwap B decide (some b) (some y)) (some y) (transpositionOther (Option B) (optionDec B decide) (some b) none (some y) neq (optionSomeNotNone B y)))
+    v) a
+
+-- With g = (swap of f none and none) after f: g none = none, and the restricted map is g on some x with the some removed
+pigeonholeSwapFixesLast : (A B : Type 0) (decide : (x y : B) → Dec (Path B x y)) (f : Option A → Option B) → Path (Option B) (optionSwap B decide (f none) (f none)) none
+pigeonholeSwapFixesLast = λ A B decide f. transpositionFirst (Option B) (optionDec B decide) (f none) none
+
+pigeonholeMapIsSwapRestriction : (A B : Type 0) (decide : (x y : B) → Dec (Path B x y)) (f : Option A → Option B) (inj : Injective (Option A) (Option B) f) (x : A) → Path (Option B) (some (pigeonholeMap A B f inj x)) (optionSwap B decide (f none) (f (some x)))
+pigeonholeMapIsSwapRestriction = λ A B decide f inj x. restrictAuxSwap B decide (f none) (f (some x)) (λ p. optionSomeNotNone A x (inj (some x) none p))
+
+-- The swapped map is injective and is never none on some x
+optionSwapInjective : (B : Type 0) (decide : (x y : B) → Dec (Path B x y)) (a : Option B) → Injective (Option B) (Option B) (optionSwap B decide a)
+optionSwapInjective = λ B decide a. permutationInjective (Option B) (transpositionPermutation (Option B) (optionDec B decide) a none)
+
+-- 13. Fixtures and concrete instances (tests)
+nat1 : Nat
+nat1 = natSucc natZero
+
+nat2 : Nat
+nat2 = natSucc nat1
+
+nat3 : Nat
+nat3 = natSucc nat2
+
+nat4 : Nat
+nat4 = natSucc nat3
+
+nat5 : Nat
+nat5 = natSucc nat4
+
+natDouble : Nat → Nat
+natDouble = λ n. elim Nat {0} (λ _. Nat) natZero (λ _ r. natSucc (natSucc r)) n
+
+nat8 : Nat
+nat8 = natDouble nat4
+
+nat16 : Nat
+nat16 = natDouble nat8
+
+nat32 : Nat
+nat32 = natDouble nat16
+
+nat64 : Nat
+nat64 = natDouble nat32
+
+decideToTwo : (P : Type 0) → Dec P → Two
+decideToTwo = λ P d. elim Dec {0} P (λ _. Two) (λ _ . some unit) (λ _. none) d
+
+-- decidable equality computes on concrete elements (Two: some unit = yes, none = no)
+testFinDecEqual : Path Two (decideToTwo (Path (Fin nat4) (finFirst nat3) (finFirst nat3)) (finDec nat4 (finFirst nat3) (finFirst nat3))) (some unit)
+testFinDecEqual = pathRefl Two (some unit)
+
+testFinDecDistinct : Path Two (decideToTwo (Path (Fin nat4) (finFirst nat3) (finNext nat3 (finFirst nat2))) (finDec nat4 (finFirst nat3) (finNext nat3 (finFirst nat2)))) none
+testFinDecDistinct = pathRefl Two none
+
+testFinDecEqualSixtyFour : Path Two (decideToTwo (Path (Fin nat64) (finFirst (natPred nat64)) (finFirst (natPred nat64))) (finDec nat64 (finFirst (natPred nat64)) (finFirst (natPred nat64)))) (some unit)
+testFinDecEqualSixtyFour = pathRefl Two (some unit)
+
+testFinExists : Path Two (decideToTwo (Sigma (Fin nat5) (λ x. Path (Fin nat5) x (finNext nat4 (finNext nat3 (finFirst nat2))))) (finExistsDec nat5 (λ x. Path (Fin nat5) x (finNext nat4 (finNext nat3 (finFirst nat2)))) (λ x. finDec nat5 x (finNext nat4 (finNext nat3 (finFirst nat2)))))) (some unit)
+testFinExists = pathRefl Two (some unit)
+
+testFinForallFails : Path Two (decideToTwo ((x : Fin nat3) → Path (Fin nat3) x (finFirst nat2)) (finForallDec nat3 (λ x. Path (Fin nat3) x (finFirst nat2)) (λ x. finDec nat3 x (finFirst nat2)))) none
+testFinForallFails = pathRefl Two none
+
+-- Pigeonhole instances: general lemma applied at numerals
+pigeonFourIntoThree : (f : Fin nat4 → Fin nat3) → Injective (Fin nat4) (Fin nat3) f → Empty
+pigeonFourIntoThree = finNoInjectionLt nat3 nat4 unit
+
+pigeonSixtyFourIntoSixtyThree : (f : Fin nat64 → Fin (natPred nat64)) → Injective (Fin nat64) (Fin (natPred nat64)) f → Empty
+pigeonSixtyFourIntoSixtyThree = finNoInjectionLt (natPred nat64) nat64 unit
+
+-- Mutual injections of equal sizes: the identity on Fin 3 gives the size equation 3 = 3
+testEqualSizes : Path Nat nat3 nat3
+testEqualSizes = finMutualInjectionsEqualSize nat3 nat3 (λ x. x) (λ x. x) (λ x y p. p) (λ x y p. p)
+
+natTwoNotThree : Path Nat nat2 nat3 → Empty
+natTwoNotThree = λ p. natZeroNotSucc natZero (natSuccInjective natZero nat1 (natSuccInjective nat1 nat2 p))
+
+natOneNotTwo : Path Nat nat1 nat2 → Empty
+natOneNotTwo = λ p. natZeroNotSucc natZero (natSuccInjective natZero nat1 p)
+
+finTwoNotEquivFinThree : (f : Fin nat2 → Fin nat3) → IsEquiv (Fin nat2) (Fin nat3) f → Empty
+finTwoNotEquivFinThree = λ f e. natTwoNotThree (finEquivSameSize nat2 nat3 f e)
+
+-- Permutations: the transposition of the two elements of Fin 2 swaps them and is its own inverse
+finTwoTransposition : Permutation (Fin nat2)
+finTwoTransposition = finTransposition nat2 (finFirst nat1) (finNext nat1 (finFirst natZero))
+
+testTranspositionComputes : Path (Fin nat2) (finTwoTransposition.forward (finFirst nat1)) (finNext nat1 (finFirst natZero))
+testTranspositionComputes = pathRefl (Fin nat2) (finNext nat1 (finFirst natZero))
+
+testPermutationEquivalence : Equivalence (Fin nat2) (Fin nat2)
+testPermutationEquivalence = permutationEquivalence (Fin nat2) finTwoTransposition
+
+markCompatibleSingle : (k1 k2 : Nat) (src : Fin nat1 → Fin k1) (dst : Fin nat1 → Fin k2) → MarkCompatible nat1 k1 k2 src dst
+markCompatibleSingle = λ k1 k2 src dst. record {srcToDst = λ s t p. pathApply (Fin nat1) (Fin k2) dst s t (finOneIsProp s t); dstToSrc = λ s t p. pathApply (Fin nat1) (Fin k1) src s t (finOneIsProp s t)}
+
+markCompatibleFromEqual : (r k : Nat) (src dst : Fin r → Fin k) → ((s : Fin r) → Path (Fin k) (src s) (dst s)) → MarkCompatible r k k src dst
+markCompatibleFromEqual = λ r k src dst h. record {
+  srcToDst = λ s t p. pathCompose (Fin k) (dst s) (src s) (dst t) (pathInverse (Fin k) (src s) (dst s) (h s)) (pathCompose (Fin k) (src s) (src t) (dst t) p (h t));
+  dstToSrc = λ s t p. pathCompose (Fin k) (src s) (dst s) (src t) (h s) (pathCompose (Fin k) (dst s) (dst t) (src t) p (pathInverse (Fin k) (src t) (dst t) (h t)))}
+
+-- Mark extension on Fin 3 with one pair 0 -> 1: the extended permutation sends 0 to 1
+marksSrcOne : Fin nat1 → Fin nat3
+marksSrcOne = λ s. finFirst nat2
+
+marksDstOne : Fin nat1 → Fin nat3
+marksDstOne = λ s. finNext nat2 (finFirst nat1)
+
+marksExtendOne : MarksExtend nat1 nat3 marksSrcOne marksDstOne
+marksExtendOne = extendMarksToPermutation nat1 nat3 marksSrcOne marksDstOne (markCompatibleSingle nat3 nat3 marksSrcOne marksDstOne)
+
+testMarksExtendOneComputes : Path (Fin nat3) (marksExtendOne.fst.forward (finFirst nat2)) (finNext nat2 (finFirst nat1))
+testMarksExtendOneComputes = marksExtendOne.snd (finFirst natZero)
+
+-- R06, R08 spec side: D2 is the discrete set with two points (class count 2)
+data D2 : Type 0 where
+  d2a : D2
+  d2b : D2
+
+d2Cls : D2 → Fin nat2
+d2Cls = λ x. elim D2 {0} (λ _. Fin nat2) (finFirst nat1) (finNext nat1 (finFirst natZero)) x
+
+d2Rep : Fin nat2 → D2
+d2Rep = λ i. elim Option {0} (Option Empty) (λ _. D2) d2a (λ _. d2b) i
+
+d2ClassData : ClassData D2 nat2
+d2ClassData = record {
+  cls = d2Cls;
+  rep = d2Rep;
+  clsRep = λ i. elim Option {0} (Option Empty) (λ t. Path (Fin nat2) (d2Cls (d2Rep t)) t) (pathRefl (Fin nat2) (finFirst nat1)) (λ y. elim Option {0} Empty (λ z. Path (Fin nat2) (d2Cls (d2Rep (some z))) (some z)) (pathRefl (Fin nat2) (finNext nat1 (finFirst natZero))) (λ z. emptyElim0 (Path (Fin nat2) (d2Cls (d2Rep (some (some z)))) (some (some z))) z) y) i;
+  repCls = λ x. elim D2 {0} (λ t. Path (SetTrunc D2) (setInc (d2Rep (d2Cls t))) (setInc t)) (pathRefl (SetTrunc D2) (setInc d2a)) (pathRefl (SetTrunc D2) (setInc d2b)) x}
+
+-- R06: the set truncation of D2 is not equivalent to the proposition truncation of D2
+r06Refutation : Equivalence (SetTrunc D2) (PropTrunc D2) → Empty
+r06Refutation = classSetPropTwoClasses D2 D2 natZero d2ClassData
+
+-- R20: prop-tagged types with an inhabited point have equivalent proposition truncations (and class count 1)
+r20Equivalence : Equivalence (PropTrunc D2) (PropTrunc D2)
+r20Equivalence = propTruncInhabitedPairEquivalence D2 D2 d2a d2b
+
+r20ClassEquivalence : Equivalence (PropTrunc D2) (Fin nat1)
+r20ClassEquivalence = propTruncInhabitedEquivalence D2 d2a
+
+-- R07 and R08: a point set with an edge has one class
+data Edge1 : Type 0 where
+  e1a : Edge1
+  e1b : Edge1
+  e1e : (i : 𝕀) → Edge1 [i = 0 ↦ e1a | i = 1 ↦ e1b]
+
+edge1Cls : Edge1 → Fin nat1
+edge1Cls = λ x. elim Edge1 {0} (λ _. Fin nat1) (finFirst natZero) (finFirst natZero) (⟨i⟩ finFirst natZero) x
+
+edge1Rep : Fin nat1 → Edge1
+edge1Rep = λ i. e1a
+
+edge1ClassData : ClassData Edge1 nat1
+edge1ClassData = record {
+  cls = edge1Cls;
+  rep = edge1Rep;
+  clsRep = λ i. finOneIsProp (finFirst natZero) i;
+  repCls = λ x. elim Edge1 {0} (λ t. Path (SetTrunc Edge1) (setInc e1a) (setInc t)) (pathRefl (SetTrunc Edge1) (setInc e1a)) (⟨j⟩ setInc (e1e j))
+    (pathpOverProps (λ (i : 𝕀). Path (SetTrunc Edge1) (setInc e1a) (setInc (e1e i))) (λ (i : 𝕀). setTruncIsSet Edge1 (setInc e1a) (setInc (e1e i))) (pathRefl (SetTrunc Edge1) (setInc e1a)) (⟨j⟩ setInc (e1e j))) x}
+
+-- R08: D2 (2 classes) against Edge1 (1 class): no equivalence of the set truncations
+r08Refutation : Equivalence (SetTrunc D2) (SetTrunc Edge1) → Empty
+r08Refutation = λ e. natOneNotTwo (pathInverse Nat nat2 nat1 (classCardinalityObstruction D2 Edge1 nat2 nat1 d2ClassData edge1ClassData e))
+
+-- R07: two points with two parallel edges (candidate) against one edge (spec): both have one class, so equivalent
+data Edge2 : Type 0 where
+  e2a : Edge2
+  e2b : Edge2
+  e2e : (i : 𝕀) → Edge2 [i = 0 ↦ e2a | i = 1 ↦ e2b]
+  e2f : (i : 𝕀) → Edge2 [i = 0 ↦ e2a | i = 1 ↦ e2b]
+
+edge2Cls : Edge2 → Fin nat1
+edge2Cls = λ x. elim Edge2 {0} (λ _. Fin nat1) (finFirst natZero) (finFirst natZero) (⟨i⟩ finFirst natZero) (⟨i⟩ finFirst natZero) x
+
+edge2ClassData : ClassData Edge2 nat1
+edge2ClassData = record {
+  cls = edge2Cls;
+  rep = λ i. e2a;
+  clsRep = λ i. finOneIsProp (finFirst natZero) i;
+  repCls = λ x. elim Edge2 {0} (λ t. Path (SetTrunc Edge2) (setInc e2a) (setInc t)) (pathRefl (SetTrunc Edge2) (setInc e2a)) (⟨j⟩ setInc (e2e j))
+    (pathpOverProps (λ (i : 𝕀). Path (SetTrunc Edge2) (setInc e2a) (setInc (e2e i))) (λ (i : 𝕀). setTruncIsSet Edge2 (setInc e2a) (setInc (e2e i))) (pathRefl (SetTrunc Edge2) (setInc e2a)) (⟨j⟩ setInc (e2e j)))
+    (pathpOverProps (λ (i : 𝕀). Path (SetTrunc Edge2) (setInc e2a) (setInc (e2f i))) (λ (i : 𝕀). setTruncIsSet Edge2 (setInc e2a) (setInc (e2f i))) (pathRefl (SetTrunc Edge2) (setInc e2a)) (⟨j⟩ setInc (e2e j))) x}
+
+markCompatibleEmpty : (k1 k2 : Nat) (src : Fin natZero → Fin k1) (dst : Fin natZero → Fin k2) → MarkCompatible natZero k1 k2 src dst
+markCompatibleEmpty = λ k1 k2 src dst. record {srcToDst = λ s t p. emptyElim0 (Path (Fin k2) (dst s) (dst t)) s; dstToSrc = λ s t p. emptyElim0 (Path (Fin k1) (src s) (src t)) s}
+
+r07Equivalence : Equivalence (SetTrunc Edge1) (SetTrunc Edge2)
+r07Equivalence = (finiteMarkedClassEquivalence Edge1 Edge2 nat1 edge1ClassData edge2ClassData natZero (λ s. emptyElim0 Edge1 s) (λ s. emptyElim0 Edge2 s) (markCompatibleEmpty nat1 nat1 (λ s. edge1Cls (emptyElim0 Edge1 s)) (λ s. edge2Cls (emptyElim0 Edge2 s)))).fst
+
+-- R09 and R10: candidate with points a b c and an edge a -> c; two classes {a,c} and {b}
+data Three : Type 0 where
+  th3a : Three
+  th3b : Three
+  th3c : Three
+  th3e : (i : 𝕀) → Three [i = 0 ↦ th3a | i = 1 ↦ th3c]
+
+threeCls : Three → Fin nat2
+threeCls = λ x. elim Three {0} (λ _. Fin nat2) (finFirst nat1) (finNext nat1 (finFirst natZero)) (finFirst nat1) (⟨i⟩ finFirst nat1) x
+
+threeRep : Fin nat2 → Three
+threeRep = λ i. elim Option {0} (Option Empty) (λ _. Three) th3a (λ _. th3b) i
+
+threeClassData : ClassData Three nat2
+threeClassData = record {
+  cls = threeCls;
+  rep = threeRep;
+  clsRep = λ i. elim Option {0} (Option Empty) (λ t. Path (Fin nat2) (threeCls (threeRep t)) t) (pathRefl (Fin nat2) (finFirst nat1)) (λ y. elim Option {0} Empty (λ z. Path (Fin nat2) (threeCls (threeRep (some z))) (some z)) (pathRefl (Fin nat2) (finNext nat1 (finFirst natZero))) (λ z. emptyElim0 (Path (Fin nat2) (threeCls (threeRep (some (some z)))) (some (some z))) z) y) i;
+  repCls = λ x. elim Three {0} (λ t. Path (SetTrunc Three) (setInc (threeRep (threeCls t))) (setInc t)) (pathRefl (SetTrunc Three) (setInc th3a)) (pathRefl (SetTrunc Three) (setInc th3b)) (⟨j⟩ setInc (th3e j))
+    (pathpOverProps (λ (i : 𝕀). Path (SetTrunc Three) (setInc th3a) (setInc (th3e i))) (λ (i : 𝕀). setTruncIsSet Three (setInc th3a) (setInc (th3e i))) (pathRefl (SetTrunc Three) (setInc th3a)) (⟨j⟩ setInc (th3e j))) x}
+
+-- Marks: spec marks first -> a, last -> b in D2; candidate marks index 0 = first, index 1 = last
+marksD2 : Fin nat2 → D2
+marksD2 = λ s. elim Option {0} (Option Empty) (λ _. D2) d2a (λ _. d2b) s
+
+-- R09: candidate first = a, last = c
+marksThreeR09 : Fin nat2 → Three
+marksThreeR09 = λ s. elim Option {0} (Option Empty) (λ _. Three) th3a (λ _. th3c) s
+
+-- R10: candidate first = c, last = b
+marksThreeR10 : Fin nat2 → Three
+marksThreeR10 = λ s. elim Option {0} (Option Empty) (λ _. Three) th3c (λ _. th3b) s
+
+-- R09: no marked equivalence exists (classes of last and first merge on the candidate side only)
+r09Refutation : (e : Equivalence (SetTrunc D2) (SetTrunc Three)) → ((s : Fin nat2) → Path (SetTrunc Three) (e.map (setInc (marksD2 s))) (setInc (marksThreeR09 s))) → Empty
+r09Refutation = λ e m. finFirstNotNext nat1 (finFirst natZero) ((markedEquivalenceCompatible D2 Three nat2 nat2 d2ClassData threeClassData nat2 marksD2 marksThreeR09 e m).dstToSrc (finFirst nat1) (finNext nat1 (finFirst natZero)) (pathRefl (Fin nat2) (finFirst nat1)))
+
+-- R10: compatible marks give a marked equivalence
+r10Compatible : MarkCompatible nat2 nat2 nat2 (λ s. d2Cls (marksD2 s)) (λ s. threeCls (marksThreeR10 s))
+r10Compatible = markCompatibleFromEqual nat2 nat2 (λ s. d2Cls (marksD2 s)) (λ s. threeCls (marksThreeR10 s)) (λ s. elim Option {0} (Option Empty) (λ t. Path (Fin nat2) (d2Cls (marksD2 t)) (threeCls (marksThreeR10 t))) (pathRefl (Fin nat2) (finFirst nat1)) (λ y. elim Option {0} Empty (λ z. Path (Fin nat2) (d2Cls (marksD2 (some z))) (threeCls (marksThreeR10 (some z)))) (pathRefl (Fin nat2) (finNext nat1 (finFirst natZero))) (λ z. emptyElim0 (Path (Fin nat2) (d2Cls (marksD2 (some (some z)))) (threeCls (marksThreeR10 (some (some z))))) z) y) s)
+
+r10MarkedEquivalence : Sigma (Equivalence (SetTrunc D2) (SetTrunc Three)) (λ e. (s : Fin nat2) → Path (SetTrunc Three) (e.map (setInc (marksD2 s))) (setInc (marksThreeR10 s)))
+r10MarkedEquivalence = finiteMarkedClassEquivalence D2 Three nat2 d2ClassData threeClassData nat2 marksD2 marksThreeR10 r10Compatible
+
+r10PointMarkedEquivalence : MarkedEquiv pointMarkingKit (SetTrunc D2) (SetTrunc Three) (record {v = setInc d2a}) (record {v = setInc th3c})
+r10PointMarkedEquivalence = finiteMarkedPointEquivalence D2 Three r10MarkedEquivalence.fst d2a th3c (r10MarkedEquivalence.snd (finFirst nat1))
+
+-- R21: one point with two loops and a square (b,b,a,a) against one point with two loops: both set truncations have one class
+data Sq1 : Type 0 where
+  sqp : Sq1
+  sqa : (i : 𝕀) → Sq1 [i = 0 ↦ sqp | i = 1 ↦ sqp]
+  sqb : (i : 𝕀) → Sq1 [i = 0 ↦ sqp | i = 1 ↦ sqp]
+  sqq : (i j : 𝕀) → Sq1 [i = 0 ↦ sqb j | i = 1 ↦ sqb j | j = 0 ↦ sqa i | j = 1 ↦ sqa i]
+
+sq1Cls : Sq1 → Fin nat1
+sq1Cls = λ x. elim Sq1 {0} (λ _. Fin nat1) (finFirst natZero) (⟨i⟩ finFirst natZero) (⟨i⟩ finFirst natZero) (⟨i j⟩ finFirst natZero) x
+
+sq1Rep : Fin nat1 → Sq1
+sq1Rep = λ i. sqp
+
+sq1RepCls : (x : Sq1) → Path (SetTrunc Sq1) (setInc sqp) (setInc x)
+sq1RepCls = λ x.
+  let M : Sq1 → Type 0 = λ t. Path (SetTrunc Sq1) (setInc sqp) (setInc t) in
+  let ma : PathP (i. M (sqa i)) (pathRefl (SetTrunc Sq1) (setInc sqp)) (pathRefl (SetTrunc Sq1) (setInc sqp))
+         = pathpOverProps (λ (i : 𝕀). M (sqa i)) (λ (i : 𝕀). setTruncIsSet Sq1 (setInc sqp) (setInc (sqa i))) (pathRefl (SetTrunc Sq1) (setInc sqp)) (pathRefl (SetTrunc Sq1) (setInc sqp)) in
+  let mb : PathP (i. M (sqb i)) (pathRefl (SetTrunc Sq1) (setInc sqp)) (pathRefl (SetTrunc Sq1) (setInc sqp))
+         = pathpOverProps (λ (i : 𝕀). M (sqb i)) (λ (i : 𝕀). setTruncIsSet Sq1 (setInc sqp) (setInc (sqb i))) (pathRefl (SetTrunc Sq1) (setInc sqp)) (pathRefl (SetTrunc Sq1) (setInc sqp)) in
+  elim Sq1 {0} M (pathRefl (SetTrunc Sq1) (setInc sqp)) ma mb
+    (⟨i j⟩ hcom 0 1 (M (sqq i j))
+       [i = 0 ↦ k. setTruncIsSet Sq1 (setInc sqp) (setInc (sqq 0 j)) (coe 0 j (l. M (sqq 0 l)) (coe 0 0 (l. M (sqq l 0)) (pathRefl (SetTrunc Sq1) (setInc sqp)))) (mb @ j) @ k
+       | i = 1 ↦ k. setTruncIsSet Sq1 (setInc sqp) (setInc (sqq 1 j)) (coe 0 j (l. M (sqq 1 l)) (coe 0 1 (l. M (sqq l 0)) (pathRefl (SetTrunc Sq1) (setInc sqp)))) (mb @ j) @ k
+       | j = 0 ↦ k. setTruncIsSet Sq1 (setInc sqp) (setInc (sqq i 0)) (coe 0 0 (l. M (sqq i l)) (coe 0 i (l. M (sqq l 0)) (pathRefl (SetTrunc Sq1) (setInc sqp)))) (ma @ i) @ k
+       | j = 1 ↦ k. setTruncIsSet Sq1 (setInc sqp) (setInc (sqq i 1)) (coe 0 1 (l. M (sqq i l)) (coe 0 i (l. M (sqq l 0)) (pathRefl (SetTrunc Sq1) (setInc sqp)))) (ma @ i) @ k]
+       (coe 0 j (l. M (sqq i l)) (coe 0 i (l. M (sqq l 0)) (pathRefl (SetTrunc Sq1) (setInc sqp))))) x
+
+sq1ClassData : ClassData Sq1 nat1
+sq1ClassData = record {cls = sq1Cls; rep = sq1Rep; clsRep = λ i. finOneIsProp (finFirst natZero) i; repCls = sq1RepCls}
+
+data Bouquet : Type 0 where
+  bqp : Bouquet
+  bqa : (i : 𝕀) → Bouquet [i = 0 ↦ bqp | i = 1 ↦ bqp]
+  bqb : (i : 𝕀) → Bouquet [i = 0 ↦ bqp | i = 1 ↦ bqp]
+
+bouquetCls : Bouquet → Fin nat1
+bouquetCls = λ x. elim Bouquet {0} (λ _. Fin nat1) (finFirst natZero) (⟨i⟩ finFirst natZero) (⟨i⟩ finFirst natZero) x
+
+bouquetClassData : ClassData Bouquet nat1
+bouquetClassData = record {
+  cls = bouquetCls;
+  rep = λ i. bqp;
+  clsRep = λ i. finOneIsProp (finFirst natZero) i;
+  repCls = λ x. elim Bouquet {0} (λ t. Path (SetTrunc Bouquet) (setInc bqp) (setInc t)) (pathRefl (SetTrunc Bouquet) (setInc bqp))
+    (pathpOverProps (λ (i : 𝕀). Path (SetTrunc Bouquet) (setInc bqp) (setInc (bqa i))) (λ (i : 𝕀). setTruncIsSet Bouquet (setInc bqp) (setInc (bqa i))) (pathRefl (SetTrunc Bouquet) (setInc bqp)) (pathRefl (SetTrunc Bouquet) (setInc bqp)))
+    (pathpOverProps (λ (i : 𝕀). Path (SetTrunc Bouquet) (setInc bqp) (setInc (bqb i))) (λ (i : 𝕀). setTruncIsSet Bouquet (setInc bqp) (setInc (bqb i))) (pathRefl (SetTrunc Bouquet) (setInc bqp)) (pathRefl (SetTrunc Bouquet) (setInc bqp))) x}
+
+r21Equivalence : Equivalence (SetTrunc Sq1) (SetTrunc Bouquet)
+r21Equivalence = (finiteMarkedClassEquivalence Sq1 Bouquet nat1 sq1ClassData bouquetClassData natZero (λ s. emptyElim0 Sq1 s) (λ s. emptyElim0 Bouquet s) (markCompatibleEmpty nat1 nat1 (λ s. sq1Cls (emptyElim0 Sq1 s)) (λ s. bouquetCls (emptyElim0 Bouquet s)))).fst
