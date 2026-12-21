@@ -1,0 +1,13 @@
+data Empty : Type 0 where
+
+data Unit : Type 0 where
+  unit : Unit
+
+pathRefl : (A : Type 0) → (x : A) → Path A x x
+pathRefl = λ A x. ⟨i⟩ x
+
+emptyElim0 : (A : Type 0) → Empty → A
+emptyElim0 = λ A x. elim Empty {0} (λ _. A) x
+
+unitToEmptyElim : (Unit → Empty) → Empty
+unitToEmptyElim = λ f. f unit

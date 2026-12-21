@@ -1,0 +1,23 @@
+data TorusA : Type 0 where
+  baseA : TorusA
+  loopA : (i : 𝕀) → TorusA [i = 0 ↦ baseA | i = 1 ↦ baseA]
+  loopA2 : (i : 𝕀) → TorusA [i = 0 ↦ baseA | i = 1 ↦ baseA]
+  squareA : (i j : 𝕀) → TorusA [i = 0 ↦ loopA2 j | i = 1 ↦ loopA2 j | j = 0 ↦ loopA i | j = 1 ↦ loopA i]
+
+data TorusB : Type 0 where
+  baseB : TorusB
+  loopB : (i : 𝕀) → TorusB [i = 0 ↦ baseB | i = 1 ↦ baseB]
+  loopB2 : (i : 𝕀) → TorusB [i = 0 ↦ baseB | i = 1 ↦ baseB]
+  squareB : (i j : 𝕀) → TorusB [i = 0 ↦ loopB2 j | i = 1 ↦ loopB2 j | j = 0 ↦ loopB i | j = 1 ↦ loopB i]
+
+forward : TorusA → TorusB
+forward = λ x. elim TorusA {0} (λ _. TorusB) baseB (⟨i⟩ loopB i) (⟨i⟩ loopB2 i) (⟨i j⟩ squareB i j) x
+
+backward : TorusB → TorusA
+backward = λ x. elim TorusB {0} (λ _. TorusA) baseA (⟨i⟩ loopA i) (⟨i⟩ loopA2 i) (⟨i j⟩ squareA i j) x
+
+leftInverse : (x : TorusA) → Path TorusA (backward (forward x)) x
+leftInverse = λ x. elim TorusA {0} (λ y. Path TorusA (backward (forward y)) y) (⟨i⟩ baseA) (⟨j i⟩ loopA j) (⟨j i⟩ loopA2 j) (⟨j k i⟩ squareA j k) x
+
+rightInverse : (x : TorusB) → Path TorusB (forward (backward x)) x
+rightInverse = λ x. elim TorusB {0} (λ y. Path TorusB (forward (backward y)) y) (⟨i⟩ baseB) (⟨j i⟩ loopB j) (⟨j i⟩ loopB2 j) (⟨j k i⟩ squareB j k) x

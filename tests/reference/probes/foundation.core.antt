@@ -1,0 +1,27 @@
+data Empty : Type 0 where
+
+data Unit : Type 0 where
+  unit : Unit
+
+record IsContr (A : Type 0) : Type 0 where
+  center : A
+  contract : (x : A) → Path A center x
+
+record Fiber (A : Type 0) (B : Type 0) (f : A → B) (y : B) : Type 0 where
+  preimage : A
+  witness : Path B (f preimage) y
+
+record IsEquiv (A : Type 0) (B : Type 0) (f : A → B) : Type 0 where
+  fiberContractible : (y : B) → IsContr (Fiber A B f y)
+
+emptyElim0 : (A : Type 0) → Empty → A
+emptyElim0 = λ A x. elim Empty {0} (λ _. A) x
+
+emptyElim1 : (A : Type 1) → Empty → A
+emptyElim1 = λ A x. elim Empty {1} (λ _. A) x
+
+unitPath : (x : Unit) → Path Unit unit x
+unitPath = λ x. elim Unit {0} (λ y. Path Unit unit y) (⟨i⟩ unit) x
+
+unitContr : IsContr Unit
+unitContr = record {center = unit; contract = unitPath}

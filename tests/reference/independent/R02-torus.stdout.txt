@@ -1,0 +1,14 @@
+kernel: new
+kernel: proved
+checked: 5 items
+native extensions enabled: none; items that took an answer from native code: 0
+
+data Torus : Type 0 where
+  base : Torus
+  longitude : (u : 𝕀) → Torus [u = 0 ↦ base | u = 1 ↦ base]
+  meridian : (v : 𝕀) → Torus [v = 0 ↦ base | v = 1 ↦ base]
+  surface : (u : 𝕀) → (v : 𝕀) → Torus [u = 0 ↦ meridian v | u = 1 ↦ meridian v | v = 0 ↦ longitude u | v = 1 ↦ longitude u]
+
+MarkedSurface : Ext (u v. Torus) [u = 0 ↦ meridian v | u = 1 ↦ meridian v | v = 0 ↦ longitude u | v = 1 ↦ longitude u]
+-- it rests on 1 other item; items that took an answer from native code: 0; axioms: none
+passed

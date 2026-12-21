@@ -1,0 +1,17 @@
+{
+  "v": 1,
+  "mode": "equivalence",
+  "tag": "raw",
+  "points": [
+    "p"
+  ],
+  "edges": [
+    [
+      "a",
+      "p",
+      "p"
+    ]
+  ],
+  "squares": [],
+  "marks": []
+}

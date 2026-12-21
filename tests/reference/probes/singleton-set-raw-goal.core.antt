@@ -1,0 +1,337 @@
+-- Development probe; not a reviewed or pinned release library.
+-- Adapted from upstream Trunc and SetTruncElimIntoSets; see upstream-reflection/NOTICE-upstream.md and LICENSE files.
+
+data Empty : Type 0 where
+
+data Unit : Type 0 where
+  unit : Unit
+
+record IsContr (A : Type 0) : Type 0 where
+  center : A
+  contract : (x : A) → Path A center x
+
+record Fiber (A : Type 0) (B : Type 0) (f : A → B) (y : B) : Type 0 where
+  preimage : A
+  witness : Path B (f preimage) y
+
+record IsEquiv (A : Type 0) (B : Type 0) (f : A → B) : Type 0 where
+  fiberContractible : (y : B) → IsContr (Fiber A B f y)
+
+emptyElim0 : (A : Type 0) → Empty → A
+emptyElim0 = λ A x. elim Empty {0} (λ _. A) x
+
+emptyElim1 : (A : Type 1) → Empty → A
+emptyElim1 = λ A x. elim Empty {1} (λ _. A) x
+
+unitPath : (x : Unit) → Path Unit unit x
+unitPath = λ x. elim Unit {0} (λ y. Path Unit unit y) (⟨i⟩ unit) x
+
+unitContr : IsContr Unit
+unitContr = record {center = unit; contract = unitPath}
+
+data Trunc (A : Type 0) : Type 0 where
+  propInc    : A → Trunc A
+  squash : (x y : Trunc A) → (i : 𝕀) → Trunc A [i = 0 ↦ x | i = 1 ↦ y]
+
+-- ‖A‖ is a proposition, by its constructor
+truncIsProp : (A : Type 0) (x y : Trunc A) → Path (Trunc A) x y
+truncIsProp = λ A x y. ⟨i⟩ squash A x y i
+
+propRec : (A B : Type 0) → ((u v : B) → Path B u v) → (A → B) → Trunc A → B
+propRec = λ A B p f t. elim Trunc {0} A (λ _. B) f (λ x hx y hy. p hx hy) t
+
+-- ι on the point constructor by refl, and on the path constructor at a variable dimension
+propRec-propInc : (A B : Type 0) (p : (u v : B) → Path B u v) (f : A → B) (a : A)
+        → Path B (propRec A B p f (propInc a)) (f a)
+propRec-propInc = λ A B p f a. ⟨_⟩ f a
+
+propRec-squash : (A B : Type 0) (p : (u v : B) → Path B u v) (f : A → B) (x y : Trunc A) (i : 𝕀)
+           → Path B (propRec A B p f (squash A x y i)) (p (propRec A B p f x) (propRec A B p f y) @ i)
+propRec-squash = λ A B p f x y (i : 𝕀). ⟨_⟩ propRec A B p f (squash A x y i)
+
+
+data S¹ : Type 0 where
+  base : S¹
+  loop : (i : 𝕀) → S¹ [i = 0 ↦ base | i = 1 ↦ base]
+
+data Tr (A : Type 0) : Type 0 where
+  setInc   : A → Tr A
+  hub   : (S¹ → Tr A) → Tr A
+  spoke : (s : S¹) → (f : S¹ → Tr A) → (i : 𝕀) → Tr A [i = 0 ↦ hub f | i = 1 ↦ f s]
+
+-- ‖A‖₀'s induction principle is the eliminator at the method types hits.md states
+ind : (A : Type 0) (P : Tr A → Type 0)
+    → (minc : (a : A) → P (setInc a))
+    → (mhub : (f : S¹ → Tr A) (fᴰ : (s : S¹) → P (f s)) → P (hub f))
+    → (mspoke : (s : S¹) (f : S¹ → Tr A) (fᴰ : (s : S¹) → P (f s))
+              → PathP (i. P (spoke A s f i)) (mhub f fᴰ) (fᴰ s))
+    → (x : Tr A) → P x
+ind = λ A P minc mhub mspoke x. elim Tr {0} A P minc mhub mspoke x
+
+isProp : Type 0 → Type 0
+isProp = λ X. (x y : X) → Path X x y
+
+isSet : Type 0 → Type 0
+isSet = λ X. (x y : X) → isProp (Path X x y)
+
+-- over a line of propositions, any two endpoints are joined
+pathp-over-props : (B : 𝕀 → Type 0) (h : (i : 𝕀) → isProp (B i)) (b0 : B 0) (b1 : B 1)
+                 → PathP (i. B i) b0 b1
+pathp-over-props = λ B h b0 b1.
+  ⟨i⟩ h i (coe 0 i (z. B z) b0) (coe 1 i (z. B z) b1) @ i
+
+-- over a line of sets, a dependent path with fixed endpoints is unique: by transposition
+pathp-is-prop : (B : 𝕀 → Type 0) (setB : (i : 𝕀) → isSet (B i)) (b0 : B 0) (b1 : B 1)
+              → isProp (PathP (i. B i) b0 b1)
+pathp-is-prop = λ B setB b0 b1 u v.
+  let sq : PathP (i. Path (B i) (u @ i) (v @ i)) (⟨_⟩ b0) (⟨_⟩ b1)
+         = pathp-over-props (λ (i : 𝕀). Path (B i) (u @ i) (v @ i))
+                            (λ (i : 𝕀). setB i (u @ i) (v @ i)) (⟨_⟩ b0) (⟨_⟩ b1) in
+  ⟨k i⟩ (sq @ i) @ k
+
+-- the discharge, once: in any T with a hub map and spoke paths, a family of sets has the methods
+setHub : (T : Type 0) (h : (S¹ → T) → T) (sp : (s : S¹) (f : S¹ → T) → Path T (h f) (f s))
+       → (P : T → Type 0) (f : S¹ → T) (fᴰ : (s : S¹) → P (f s)) → P (h f)
+setHub = λ T h sp P f fᴰ. coe 1 0 (i. P (sp base f @ i)) (fᴰ base)
+
+setSpoke : (T : Type 0) (h : (S¹ → T) → T) (sp : (s : S¹) (f : S¹ → T) → Path T (h f) (f s))
+         → (P : T → Type 0) (setP : (x : T) → isSet (P x))
+         → (s : S¹) (f : S¹ → T) (fᴰ : (s : S¹) → P (f s))
+         → PathP (i. P (sp s f @ i)) (setHub T h sp P f fᴰ) (fᴰ s)
+setSpoke = λ T h sp P setP s f fᴰ.
+  let Q : S¹ → Type 0 = λ s. PathP (i. P (sp s f @ i)) (setHub T h sp P f fᴰ) (fᴰ s) in
+  let propQ : (s : S¹) → isProp (Q s)
+            = λ s. pathp-is-prop (λ (i : 𝕀). P (sp s f @ i))
+                                 (λ (i : 𝕀). setP (sp s f @ i))
+                                 (setHub T h sp P f fᴰ) (fᴰ s) in
+  let qbase : Q base = ⟨i⟩ coe 1 i (j. P (sp base f @ j)) (fᴰ base) in
+  let qloop : PathP (k. Q (loop k)) qbase qbase
+            = pathp-over-props (λ (k : 𝕀). Q (loop k)) (λ (k : 𝕀). propQ (loop k)) qbase qbase in
+  elim S¹ {0} Q qbase qloop s
+
+-- ‖A‖₀ into a family of sets: the point method only
+elimSet : (A : Type 0) (P : Tr A → Type 0) (setP : (x : Tr A) → isSet (P x))
+        → (minc : (a : A) → P (setInc a)) (x : Tr A) → P x
+elimSet = λ A P setP minc x.
+  elim Tr {0} A P minc
+    (setHub   (Tr A) (λ f. hub f) (λ s f. ⟨i⟩ spoke A s f i) P)
+    (setSpoke (Tr A) (λ f. hub f) (λ s f. ⟨i⟩ spoke A s f i) P setP) x
+
+-- ι by refl: on setInc; on hub, where it is the transport of the recursive call at base
+elimSet-setInc : (A : Type 0) (P : Tr A → Type 0) (setP : (x : Tr A) → isSet (P x))
+            → (minc : (a : A) → P (setInc a)) (a : A)
+            → Path (P (setInc a)) (elimSet A P setP minc (setInc a)) (minc a)
+elimSet-setInc = λ A P setP minc a. ⟨_⟩ minc a
+
+elimSet-hub : (A : Type 0) (P : Tr A → Type 0) (setP : (x : Tr A) → isSet (P x))
+            → (minc : (a : A) → P (setInc a)) (f : S¹ → Tr A)
+            → Path (P (hub f)) (elimSet A P setP minc (hub f))
+                               (coe 1 0 (i. P (spoke A base f i)) (elimSet A P setP minc (f base)))
+elimSet-hub = λ A P setP minc f. ⟨_⟩ elimSet A P setP minc (hub f)
+
+recSet : (A B : Type 0) → isSet B → (A → B) → Tr A → B
+recSet = λ A B setB g. elimSet A (λ _. B) (λ _. setB) g
+
+
+pathRefl : (A : Type 0) (x : A) → Path A x x
+pathRefl = λ A x. ⟨i⟩ x
+
+pathInverse : (A : Type 0) (x y : A) → Path A x y → Path A y x
+pathInverse = λ A x y p. coe 0 1 (i. Path A (p @ i) x) (pathRefl A x)
+
+pathCompose : (A : Type 0) (x y z : A) → Path A x y → Path A y z → Path A x z
+pathCompose = λ A x y z p q. coe 0 1 (i. Path A x (q @ i)) p
+
+pathApply : (A B : Type 0) (f : A → B) (x y : A) → Path A x y → Path B (f x) (f y)
+pathApply = λ A B f x y p. ⟨i⟩ f (p @ i)
+
+pathTransport : (A : Type 0) (P : A → Type 0) (x y : A) → Path A x y → P x → P y
+pathTransport = λ A P x y p u. coe 0 1 (i. P (p @ i)) u
+
+propElim : (A : Type 0) (P : Trunc A → Type 0) → ((x : Trunc A) → isProp (P x)) → ((a : A) → P (propInc a)) → (x : Trunc A) → P x
+propElim = λ A P propP point x. elim Trunc {0} A P point (λ x hx y hy. pathp-over-props (λ (i : 𝕀). P (squash A x y i)) (λ (i : 𝕀). propP (squash A x y i)) hx hy) x
+
+propElimInc : (A : Type 0) (P : Trunc A → Type 0) (propP : (x : Trunc A) → isProp (P x)) (point : (a : A) → P (propInc a)) (a : A) → Path (P (propInc a)) (propElim A P propP point (propInc a)) (point a)
+propElimInc = λ A P propP point a. ⟨i⟩ point a
+-- A square in a family of sets, given two vertical sides and two horizontal sides.
+setDependentSquare : (P : 𝕀 → 𝕀 → Type 0) → ((i j : 𝕀) → isSet (P i j)) → (a00 : P 0 0) → (a01 : P 0 1) → (a10 : P 1 0) → (a11 : P 1 1) → (bottom : PathP (i. P i 0) a00 a10) → (top : PathP (i. P i 1) a01 a11) → (left : PathP (j. P 0 j) a00 a01) → (right : PathP (j. P 1 j) a10 a11) → PathP (i. PathP (j. P i j) (bottom @ i) (top @ i)) left right
+setDependentSquare = λ P setP a00 a01 a10 a11 bottom top left right.
+  pathp-over-props (λ (i : 𝕀). PathP (j. P i j) (bottom @ i) (top @ i))
+    (λ (i : 𝕀). pathp-is-prop (λ (j : 𝕀). P i j) (λ (j : 𝕀). setP i j) (bottom @ i) (top @ i)) left right
+fiberToPrim : (A B : Type 0) (f : A → B) (y : B) → Fiber A B f y → Prim.Fiber {0} A B f y
+fiberToPrim = λ A B f y w. record {0 = w.preimage; 1 = w.witness}
+
+fiberFromPrim : (A B : Type 0) (f : A → B) (y : B) → Prim.Fiber {0} A B f y → Fiber A B f y
+fiberFromPrim = λ A B f y w. record {preimage = w.0; witness = w.1}
+
+fiberPrimRoundtrip : (A B : Type 0) (f : A → B) (y : B) (w : Prim.Fiber {0} A B f y) → Path (Prim.Fiber {0} A B f y) (fiberToPrim A B f y (fiberFromPrim A B f y w)) w
+fiberPrimRoundtrip = λ A B f y w. ⟨i⟩ record {0 = w.0; 1 = w.1}
+
+fiberNamedRoundtrip : (A B : Type 0) (f : A → B) (y : B) (w : Fiber A B f y) → Path (Fiber A B f y) (fiberFromPrim A B f y (fiberToPrim A B f y w)) w
+fiberNamedRoundtrip = λ A B f y w. ⟨i⟩ record {preimage = w.preimage; witness = w.witness}
+namedFiberContrToPrim : (A B : Type 0) (f : A → B) (y : B) → IsContr (Fiber A B f y) → Prim.IsContr {0} (Prim.Fiber {0} A B f y)
+namedFiberContrToPrim = λ A B f y c. record {0 = fiberToPrim A B f y c.center; 1 = λ z. pathCompose (Prim.Fiber {0} A B f y) z (fiberToPrim A B f y (fiberFromPrim A B f y z)) (fiberToPrim A B f y c.center) (pathInverse (Prim.Fiber {0} A B f y) (fiberToPrim A B f y (fiberFromPrim A B f y z)) z (fiberPrimRoundtrip A B f y z)) (pathInverse (Prim.Fiber {0} A B f y) (fiberToPrim A B f y c.center) (fiberToPrim A B f y (fiberFromPrim A B f y z)) (pathApply (Fiber A B f y) (Prim.Fiber {0} A B f y) (fiberToPrim A B f y) c.center (fiberFromPrim A B f y z) (c.contract (fiberFromPrim A B f y z))))}
+
+primFiberContrToNamed : (A B : Type 0) (f : A → B) (y : B) → Prim.IsContr {0} (Prim.Fiber {0} A B f y) → IsContr (Fiber A B f y)
+primFiberContrToNamed = λ A B f y c. record {center = fiberFromPrim A B f y c.0; contract = λ w. pathCompose (Fiber A B f y) (fiberFromPrim A B f y c.0) (fiberFromPrim A B f y (fiberToPrim A B f y w)) w (pathInverse (Fiber A B f y) (fiberFromPrim A B f y (fiberToPrim A B f y w)) (fiberFromPrim A B f y c.0) (pathApply (Prim.Fiber {0} A B f y) (Fiber A B f y) (fiberFromPrim A B f y) (fiberToPrim A B f y w) c.0 (c.1 (fiberToPrim A B f y w)))) (fiberNamedRoundtrip A B f y w)}
+
+namedEquivToPrim : (A B : Type 0) (f : A → B) → IsEquiv A B f → Prim.Equiv {0} A B
+namedEquivToPrim = λ A B f e. record {0 = f; 1 = λ y. namedFiberContrToPrim A B f y (e.fiberContractible y)}
+
+primEquivToNamed : (A B : Type 0) (e : Prim.Equiv {0} A B) → IsEquiv A B e.0
+primEquivToNamed = λ A B e. record {fiberContractible = λ y. primFiberContrToNamed A B e.0 y (e.1 y)}
+-- Adapted from upstream Cubical.Foundations.Isomorphism override lem_iso; see upstream notices.
+record InverseData (A : Type 0) (B : Type 0) (f : A → B) : Type 0 where
+  inverse : B → A
+  leftInverse : (x : A) → Path A (inverse (f x)) x
+  rightInverse : (y : B) → Path B (f (inverse y)) y
+
+inverseSquare : (A B : Type 0) (f : A → B) (d : InverseData A B f) (y : B) (x : A) (p : Path B (f x) y) (j k : 𝕀) → A
+inverseSquare = λ A B f d y x p (j k : 𝕀). hcom k j A [k = 0 ↦ z. d.inverse (p @ z) | k = 1 ↦ z. x] (d.leftInverse x @ k)
+
+inverseLine : (A B : Type 0) (f : A → B) (d : InverseData A B f) (y : B) (x0 x1 : A) (p0 : Path B (f x0) y) (p1 : Path B (f x1) y) (l k : 𝕀) → A
+inverseLine = λ A B f d y x0 x1 p0 p1 (l k : 𝕀). hcom 0 k A [l = 0 ↦ z. inverseSquare A B f d y x0 p0 1 z | l = 1 ↦ z. inverseSquare A B f d y x1 p1 1 z] (d.inverse y)
+
+inverseAux : (A B : Type 0) (f : A → B) (d : InverseData A B f) (y : B) (x0 x1 : A) (p0 : Path B (f x0) y) (p1 : Path B (f x1) y) (l j : 𝕀) → A
+inverseAux = λ A B f d y x0 x1 p0 p1 (l j : 𝕀). hcom j 0 A [j = 1 ↦ k. inverseLine A B f d y x0 x1 p0 p1 l k | l = 0 ↦ k. inverseSquare A B f d y x0 p0 j k | l = 1 ↦ k. inverseSquare A B f d y x1 p1 j k] (d.leftInverse (inverseLine A B f d y x0 x1 p0 p1 l 1) @ j)
+
+inverseFiberPath : (A B : Type 0) (f : A → B) (d : InverseData A B f) (y : B) (x0 x1 : A) (p0 : Path B (f x0) y) (p1 : Path B (f x1) y) → Path (Fiber A B f y) (record {preimage = x0; witness = p0}) (record {preimage = x1; witness = p1})
+inverseFiberPath = λ A B f d y x0 x1 p0 p1. ⟨l⟩ record {preimage = inverseLine A B f d y x0 x1 p0 p1 l 1; witness = ⟨j⟩ hcom 0 1 B [l = 0 ↦ m. d.rightInverse (p0 @ j) @ m | l = 1 ↦ m. d.rightInverse (p1 @ j) @ m | j = 0 ↦ m. d.rightInverse (f (inverseLine A B f d y x0 x1 p0 p1 l 1)) @ m | j = 1 ↦ m. d.rightInverse y @ m] (f (inverseAux A B f d y x0 x1 p0 p1 l j))}
+
+inverseToEquiv : (A B : Type 0) (f : A → B) → InverseData A B f → IsEquiv A B f
+inverseToEquiv = λ A B f d. record {fiberContractible = λ y. record {center = record {preimage = d.inverse y; witness = d.rightInverse y}; contract = λ w. inverseFiberPath A B f d y (d.inverse y) w.preimage (d.rightInverse y) w.witness}}
+circleRec : (A : Type 0) (a : A) → Path A a a → S¹ → A
+circleRec = λ A a p s. elim S¹ {0} (λ _. A) a p s
+
+setTruncLoopNull : (A : Type 0) (x : Tr A) (p : Path (Tr A) x x) → Path (Path (Tr A) x x) (pathRefl (Tr A) x) p
+setTruncLoopNull = λ A x p.
+  let f : S¹ → Tr A = circleRec (Tr A) x p in
+  coe 0 1 (j. Path (Path (Tr A) (spoke A base f j) (spoke A base f j)) (pathRefl (Tr A) (spoke A base f j)) (⟨i⟩ spoke A (loop i) f j)) (pathRefl (Path (Tr A) (hub f) (hub f)) (pathRefl (Tr A) (hub f)))
+-- Adapted from fixtures/accept/cubical/J.core.antt, Apache-2.0, Anthropic PBC.
+BasedPaths : (A : Type 0) (x : A) → Type 0
+BasedPaths = λ A x. {fst : A; snd : Path A x fst}
+
+basedPathsContract : (A : Type 0) (x y : A) (p : Path A x y) → Path (BasedPaths A x) (record {fst = x; snd = ⟨j⟩ x}) (record {fst = y; snd = p})
+basedPathsContract = λ A x y p. ⟨i⟩ record {fst = hcom 0 1 A [i = 0 ↦ k. x | i = 1 ↦ k. p @ k] x; snd = ⟨j⟩ hcom 0 j A [i = 0 ↦ k. x | i = 1 ↦ k. p @ k] x}
+
+pathInduction : (A : Type 0) (x : A) (P : (y : A) → Path A x y → Type 0) → P x (pathRefl A x) → (y : A) (p : Path A x y) → P y p
+pathInduction = λ A x P d y p. coe 0 1 (i. P ((basedPathsContract A x y p @ i).fst) ((basedPathsContract A x y p @ i).snd)) d
+
+loopsNullImpliesSet : (A : Type 0) → ((x : A) (p : Path A x x) → Path (Path A x x) (pathRefl A x) p) → isSet A
+loopsNullImpliesSet = λ A null x y p q. pathInduction A x (λ z r. (s : Path A x z) → Path (Path A x z) s r) (λ s. pathInverse (Path A x x) (pathRefl A x) s (null x s)) y q p
+
+setTruncIsSet : (A : Type 0) → isSet (Tr A)
+setTruncIsSet = λ A. loopsNullImpliesSet (Tr A) (setTruncLoopNull A)
+-- Adapted from Cubical.Foundations.Prelude IsProp→IsSet; see upstream notices.
+propIsSet : (A : Type 0) → isProp A → isSet A
+propIsSet = λ A h a b p q. ⟨j i⟩ hcom 0 1 A [i = 0 ↦ k. h a a @ k | i = 1 ↦ k. h a b @ k | j = 0 ↦ k. h a (p @ i) @ k | j = 1 ↦ k. h a (q @ i) @ k] a
+
+unitIsProp : isProp Unit
+unitIsProp = λ x y. pathCompose Unit x unit y (pathInverse Unit unit x (unitPath x)) (unitPath y)
+
+unitIsSet : isSet Unit
+unitIsSet = propIsSet Unit unitIsProp
+
+emptyIsProp : isProp Empty
+emptyIsProp = λ x y. emptyElim0 (Path Empty x y) x
+
+emptyIsSet : isSet Empty
+emptyIsSet = propIsSet Empty emptyIsProp
+
+data Option (A : Type 0) : Type 0 where
+  none : Option A
+  some : A → Option A
+
+optionDiscriminator : (A : Type 0) → Option A → Type 0
+optionDiscriminator = λ A x. elim Option {1} A (λ _. Type 0) Unit (λ _. Empty) x
+
+optionNoneNotSome : (A : Type 0) (x : A) → Path (Option A) (none) (some x) → Empty
+optionNoneNotSome = λ A x p. pathTransport (Option A) (optionDiscriminator A) none (some x) p unit
+
+optionSomeNotNone : (A : Type 0) (x : A) → Path (Option A) (some x) none → Empty
+optionSomeNotNone = λ A x p. optionNoneNotSome A x (pathInverse (Option A) (some x) none p)
+
+optionGetOr : (A : Type 0) → A → Option A → A
+optionGetOr = λ A fallback value. elim Option {0} A (λ _. A) fallback (λ x. x) value
+
+optionSomeInjective : (A : Type 0) (x y : A) → Path (Option A) (some x) (some y) → Path A x y
+optionSomeInjective = λ A x y p. pathApply (Option A) A (optionGetOr A x) (some x) (some y) p
+
+equivInverseData : (A B : Type 0) (f : A → B) → IsEquiv A B f → InverseData A B f
+equivInverseData = λ A B f e. record {inverse = λ y. (e.fiberContractible y).center.preimage; leftInverse = λ x. ⟨i⟩ ((e.fiberContractible (f x)).contract (record {preimage = x; witness = pathRefl B (f x)}) @ i).preimage; rightInverse = λ y. (e.fiberContractible y).center.witness}
+
+equivSymmetry : (A B : Type 0) (f : A → B) (e : IsEquiv A B f) → IsEquiv B A ((equivInverseData A B f e).inverse)
+equivSymmetry = λ A B f e. inverseToEquiv B A ((equivInverseData A B f e).inverse) (record {inverse = f; leftInverse = (equivInverseData A B f e).rightInverse; rightInverse = (equivInverseData A B f e).leftInverse})
+
+data Nat : Type 0 where
+  natZero : Nat
+  natSucc : Nat → Nat
+
+Fin : Nat → Type 0
+Fin = λ n. elim Nat {1} (λ _. Type 0) Empty (λ _ previous. Option previous) n
+
+finFirst : (n : Nat) → Fin (natSucc n)
+finFirst = λ n. none
+
+finNext : (n : Nat) → Fin n → Fin (natSucc n)
+finNext = λ n x. some x
+
+finFirstNotNext : (n : Nat) (x : Fin n) → Path (Fin (natSucc n)) (finFirst n) (finNext n x) → Empty
+finFirstNotNext = λ n x. optionNoneNotSome (Fin n) x
+
+finNextInjective : (n : Nat) (x y : Fin n) → Path (Fin (natSucc n)) (finNext n x) (finNext n y) → Path (Fin n) x y
+finNextInjective = λ n x y. optionSomeInjective (Fin n) x y
+
+-- Cartesian Hedberg construction, adapted from Cubical.Relation.Nullary.Properties.
+record PathCollapse (A : Type 0) : Type 0 where
+  collapse : (x y : A) → Path A x y → Path A x y
+  collapseConstant : (x y : A) (p q : Path A x y) → Path (Path A x y) (collapse x y p) (collapse x y q)
+
+collapseStraighten : (A : Type 0) (c : PathCollapse A) (x y : A) (p : Path A x y) → PathP (i. Path A x (p @ i)) (c.collapse x x (pathRefl A x)) (c.collapse x y p)
+collapseStraighten = λ A c x y p. pathInduction A x (λ z r. PathP (i. Path A x (r @ i)) (c.collapse x x (pathRefl A x)) (c.collapse x z r)) (pathRefl (Path A x x) (c.collapse x x (pathRefl A x))) y p
+
+collapseImpliesSet : (A : Type 0) → PathCollapse A → isSet A
+collapseImpliesSet = λ A c x y p q. ⟨j i⟩ hcom 0 1 A [j = 0 ↦ k. (collapseStraighten A c x y p @ i) @ k | j = 1 ↦ k. (collapseStraighten A c x y q @ i) @ k | i = 0 ↦ k. c.collapse x x (pathRefl A x) @ k | i = 1 ↦ k. (c.collapseConstant x y p q @ j) @ k] x
+
+data Dec (P : Type 0) : Type 0 where
+  yes : P → Dec P
+  no : (P → Empty) → Dec P
+
+decisionCollapse : (P : Type 0) → Dec P → P → P
+decisionCollapse = λ P d. elim Dec {0} P (λ _. P → P) (λ witness _. witness) (λ neg p. emptyElim0 P (neg p)) d
+
+decisionCollapseConstant : (P : Type 0) (d : Dec P) (p q : P) → Path P (decisionCollapse P d p) (decisionCollapse P d q)
+decisionCollapseConstant = λ P d. elim Dec {0} P (λ e. (p q : P) → Path P (decisionCollapse P e p) (decisionCollapse P e q)) (λ witness p q. pathRefl P witness) (λ neg p q. emptyElim0 (Path P (decisionCollapse P (no neg) p) (decisionCollapse P (no neg) q)) (neg p)) d
+
+discreteIsSet : (A : Type 0) → ((x y : A) → Dec (Path A x y)) → isSet A
+discreteIsSet = λ A decide. collapseImpliesSet A (record {collapse = λ x y. decisionCollapse (Path A x y) (decide x y); collapseConstant = λ x y. decisionCollapseConstant (Path A x y) (decide x y)})
+data RRaw : Type 0 where
+  RP0 : RRaw
+RObj : Type 0
+RObj = Tr RRaw
+RM0 : RObj
+RM0 = setInc RP0
+data CRaw : Type 0 where
+  CP0 : CRaw
+CObj : Type 0
+CObj = CRaw
+CM0 : CObj
+CM0 = CP0
+record Marking (X : Type 0) : Type 0 where
+  m0 : X
+markPost : (A B : Type 0) → (A → B) → Marking A → Marking B
+markPost = λ A B f a. record {m0 = f a.m0}
+RMarks : Marking RObj
+RMarks = record {m0 = RM0}
+CMarks : Marking CObj
+CMarks = record {m0 = CM0}
+record Witness (A : Type 0) (B : Type 0) (a : Marking A) (b : Marking B) : Type 0 where
+  f : A → B
+  q : IsEquiv A B f
+  h : Path (Marking B) (markPost A B f a) b
+Goal : Type 0
+Goal = Witness RObj CObj RMarks CMarks
+Anchor : Goal → Goal
+Anchor = λ x. x
+Claim : Goal
+Claim = let forward : RObj → CObj = λ _. CP0 in let backward : CObj → RObj = λ _. (setInc RP0) in let eta : (x : RObj) → Path RObj (backward (forward x)) x = (λ x. elimSet RRaw (λ y. Path RObj (setInc RP0) y) (λ y. propIsSet (Path RObj (setInc RP0) y) (setTruncIsSet RRaw (setInc RP0) y)) (λ z. pathApply RRaw RObj (λ w. setInc w) RP0 z (elim RRaw {0} (λ y. Path RRaw RP0 y) (⟨i⟩ RP0) z)) x) in let eps : (x : CObj) → Path CObj (forward (backward x)) x = (λ x. elim CRaw {0} (λ y. Path CRaw CP0 y) (⟨i⟩ CP0) x) in record {f = forward; q = inverseToEquiv RObj CObj forward (record {inverse = backward; leftInverse = eta; rightInverse = eps}); h = ⟨i⟩ CMarks}

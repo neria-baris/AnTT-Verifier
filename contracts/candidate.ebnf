@@ -1,0 +1,10 @@
+candidate = "hit", "v1", tag, "{", { declaration }, "}", EOF ;
+tag = "raw" | "prop" | "set" | "groupoid" ;
+declaration = "point", name, ";"
+            | "edge", name, ":", name, "->", name, ";"
+            | "square", name, ":", side, ",", side, ",", side, ",", side, ";"
+            | "export", name, "=", name, ";" ;
+side = name | "id", "(", name, ")" ;
+name = letter, { letter | digit | "_" } ;
+letter = "A" … "Z" | "a" … "z" ;
+digit = "0" … "9" ;

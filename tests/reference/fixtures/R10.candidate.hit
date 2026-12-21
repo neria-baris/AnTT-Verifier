@@ -1,0 +1,1 @@
+hit v1 set { point a; point b; point c; edge e:a->c; export first=c; export last=b; }

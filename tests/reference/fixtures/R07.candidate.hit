@@ -1,0 +1,1 @@
+hit v1 set { point a; point b; edge e:a->b;  edge f:a->b; }

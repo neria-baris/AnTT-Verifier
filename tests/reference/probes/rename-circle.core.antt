@@ -1,0 +1,19 @@
+data CircleA : Type 0 where
+  baseA : CircleA
+  loopA : (i : 𝕀) → CircleA [i = 0 ↦ baseA | i = 1 ↦ baseA]
+
+data CircleB : Type 0 where
+  baseB : CircleB
+  loopB : (i : 𝕀) → CircleB [i = 0 ↦ baseB | i = 1 ↦ baseB]
+
+forward : CircleA → CircleB
+forward = λ x. elim CircleA {0} (λ _. CircleB) baseB (⟨i⟩ loopB i) x
+
+backward : CircleB → CircleA
+backward = λ x. elim CircleB {0} (λ _. CircleA) baseA (⟨i⟩ loopA i) x
+
+leftInverse : (x : CircleA) → Path CircleA (backward (forward x)) x
+leftInverse = λ x. elim CircleA {0} (λ y. Path CircleA (backward (forward y)) y) (⟨i⟩ baseA) (⟨j i⟩ loopA j) x
+
+rightInverse : (x : CircleB) → Path CircleB (forward (backward x)) x
+rightInverse = λ x. elim CircleB {0} (λ y. Path CircleB (forward (backward y)) y) (⟨i⟩ baseB) (⟨j i⟩ loopB j) x

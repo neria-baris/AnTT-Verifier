@@ -1,0 +1,33 @@
+data Unit : Type 0 where
+  unit : Unit
+
+data RRaw : Type 0 where
+  RP0 : RRaw
+  RP1 : RRaw
+  RP2 : RRaw
+  RP3 : RRaw
+  RE0 : (i : 𝕀) → RRaw [i = 0 ↦ RP0 | i = 1 ↦ RP2]
+  RE1 : (i : 𝕀) → RRaw [i = 0 ↦ RP1 | i = 1 ↦ RP3]
+  RE2 : (i : 𝕀) → RRaw [i = 0 ↦ RP0 | i = 1 ↦ RP1]
+  RE3 : (i : 𝕀) → RRaw [i = 0 ↦ RP2 | i = 1 ↦ RP3]
+  RS0 : (i : 𝕀) (j : 𝕀) → RRaw [i = 0 ↦ RE0 j | i = 1 ↦ RE1 j | j = 0 ↦ RE2 i | j = 1 ↦ RE3 i]
+RObj : Type 0
+RObj = RRaw
+data CRaw : Type 0 where
+  CP0 : CRaw
+  CP1 : CRaw
+  CP2 : CRaw
+  CP3 : CRaw
+  CE0 : (i : 𝕀) → CRaw [i = 0 ↦ CP0 | i = 1 ↦ CP2]
+  CE1 : (i : 𝕀) → CRaw [i = 0 ↦ CP1 | i = 1 ↦ CP3]
+  CE2 : (i : 𝕀) → CRaw [i = 0 ↦ CP0 | i = 1 ↦ CP1]
+  CE3 : (i : 𝕀) → CRaw [i = 0 ↦ CP2 | i = 1 ↦ CP3]
+  CS0 : (i : 𝕀) (j : 𝕀) → CRaw [i = 0 ↦ CE0 j | i = 1 ↦ CE1 j | j = 0 ↦ CE2 i | j = 1 ↦ CE3 i]
+CObj : Type 0
+CObj = CRaw
+Claim : Unit
+Claim = let forward : RRaw → CRaw = λ x. elim RRaw {0} (λ _. CRaw) CP0 CP1 CP2 CP3 (⟨i⟩ CE0 i) (⟨i⟩ CE1 i) (⟨i⟩ CE2 i) (⟨i⟩ CE3 i) (⟨i j⟩ CS0 i j) x in
+  let backward : CRaw → RRaw = λ x. elim CRaw {0} (λ _. RRaw) RP0 RP1 RP2 RP3 (⟨i⟩ RE0 i) (⟨i⟩ RE1 i) (⟨i⟩ RE2 i) (⟨i⟩ RE3 i) (⟨i j⟩ RS0 i j) x in
+  let eta : (x : RRaw) → Path RRaw (backward (forward x)) x = λ x. elim RRaw {0} (λ y. Path RRaw (backward (forward y)) y) (⟨i⟩ RP0) (⟨i⟩ RP1) (⟨i⟩ RP2) (⟨i⟩ RP3) (⟨j i⟩ RE0 j) (⟨j i⟩ RE1 j) (⟨j i⟩ RE2 j) (⟨j i⟩ RE3 j) (⟨j k i⟩ RS0 j k) x in
+  let eps : (x : CRaw) → Path CRaw (forward (backward x)) x = λ x. elim CRaw {0} (λ y. Path CRaw (forward (backward y)) y) (⟨i⟩ CP0) (⟨i⟩ CP1) (⟨i⟩ CP2) (⟨i⟩ CP3) (⟨j i⟩ CE0 j) (⟨j i⟩ CE1 j) (⟨j i⟩ CE2 j) (⟨j i⟩ CE3 j) (⟨j k i⟩ CS0 j k) x in
+  unit

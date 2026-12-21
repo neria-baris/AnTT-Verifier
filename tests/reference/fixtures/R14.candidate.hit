@@ -1,0 +1,1 @@
+hit v1 raw { point p; square q:id(p),id(p),id(p),id(p);  square r:id(p),id(p),id(p),id(p); }

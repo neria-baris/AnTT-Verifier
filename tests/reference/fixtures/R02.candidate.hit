@@ -1,0 +1,1 @@
+hit v1 raw { square f:t,t,s,s; edge s:z->z; point z; edge t:z->z; export x=z; export u=s; export v=t; export face=f; }

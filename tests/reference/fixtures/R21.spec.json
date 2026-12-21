@@ -1,0 +1,30 @@
+{
+  "v": 1,
+  "mode": "equivalence",
+  "tag": "set",
+  "points": [
+    "p"
+  ],
+  "edges": [
+    [
+      "a",
+      "p",
+      "p"
+    ],
+    [
+      "b",
+      "p",
+      "p"
+    ]
+  ],
+  "squares": [
+    [
+      "q",
+      "b",
+      "b",
+      "a",
+      "a"
+    ]
+  ],
+  "marks": []
+}

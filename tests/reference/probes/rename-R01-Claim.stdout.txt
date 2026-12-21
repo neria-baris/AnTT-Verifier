@@ -1,0 +1,66 @@
+kernel: new
+kernel: proved
+checked: 67 items
+native extensions enabled: none; items that took an answer from native code: 0
+
+data CRaw : Type 0 where
+  CP0 : CRaw
+  CE0 : (i : 𝕀) → CRaw [i = 0 ↦ CP0 | i = 1 ↦ CP0]
+
+CObj : Type 0
+CObj = CRaw
+
+CM0 : CObj
+CM0 = CP0
+
+CM1 : Path CObj CP0 CP0
+CM1 = ⟨i⟩ CE0 i
+
+record Marking (X : Type 0) : Type 0 where
+  m0 : X
+  m1 : Path X m0 m0
+
+CMarks : Marking CObj
+CMarks = record {m0 = CM0; m1 = CM1}
+
+data RRaw : Type 0 where
+  RP0 : RRaw
+  RE0 : (i : 𝕀) → RRaw [i = 0 ↦ RP0 | i = 1 ↦ RP0]
+
+RObj : Type 0
+RObj = RRaw
+
+RM0 : RObj
+RM0 = RP0
+
+RM1 : Path RObj RP0 RP0
+RM1 = ⟨i⟩ RE0 i
+
+RMarks : Marking RObj
+RMarks = record {m0 = RM0; m1 = RM1}
+
+record Fiber (A : Type 0) (B : Type 0) (f : A → B) (y : B) : Type 0 where
+  preimage : A
+  witness : Path B (f preimage) y
+
+record IsContr (A : Type 0) : Type 0 where
+  center : A
+  contract : (x : A) → Path A center x
+
+record IsEquiv (A : Type 0) (B : Type 0) (f : A → B) : Type 0 where
+  fiberContractible : (y : B) → IsContr (Fiber A B f y)
+
+markPost : (A : Type 0) → (B : Type 0) → (A → B) → Marking A → Marking B
+markPost = λ A B f a. record {m0 = f a.m0; m1 = ⟨i⟩ f (a.m1 @ i)}
+
+record Witness (A : Type 0) (B : Type 0) (a : Marking A) (b : Marking B) : Type 0 where
+  f : A → B
+  q : IsEquiv A B f
+  h : Path (Marking B) (markPost A B f a) b
+
+Goal : Type 0
+Goal = Witness RObj CObj RMarks CMarks
+
+Claim : Goal
+-- it rests on 23 other items; items that took an answer from native code: 0; axioms: none
+passed

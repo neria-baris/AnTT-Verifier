@@ -1,0 +1,10 @@
+data Rectangle : Type 0 where
+  sw : Rectangle
+  se : Rectangle
+  nw : Rectangle
+  ne : Rectangle
+  west : (v : 𝕀) → Rectangle [v = 0 ↦ sw | v = 1 ↦ nw]
+  east : (v : 𝕀) → Rectangle [v = 0 ↦ se | v = 1 ↦ ne]
+  south : (u : 𝕀) → Rectangle [u = 0 ↦ sw | u = 1 ↦ se]
+  north : (u : 𝕀) → Rectangle [u = 0 ↦ nw | u = 1 ↦ ne]
+  invalidSurface : (u : 𝕀) (v : 𝕀) → Rectangle [u = 0 ↦ west v | u = 1 ↦ east u | v = 0 ↦ south u | v = 1 ↦ north u]

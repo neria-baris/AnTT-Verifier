@@ -1,0 +1,1 @@
+hit v1 raw { point p; edge a:p->p; edge b:p->p;  export x=p; export u=a; export v=b; }

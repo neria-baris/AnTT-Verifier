@@ -1,0 +1,1 @@
+antt-core: "D02-invalid-rectangle.core.antt": Rectangle: 1:6: BoundaryMismatch: the kernel refuses this (BoundaryMismatch)

@@ -1,0 +1,14 @@
+data Torus : Type 0 where
+  base : Torus
+  longitude : (u : 𝕀) → Torus [u = 0 ↦ base | u = 1 ↦ base]
+  meridian : (v : 𝕀) → Torus [v = 0 ↦ base | v = 1 ↦ base]
+  surface : (u : 𝕀) (v : 𝕀) → Torus [u = 0 ↦ meridian v | u = 1 ↦ meridian v | v = 0 ↦ longitude u | v = 1 ↦ longitude u]
+
+MarkedBase : Torus
+MarkedBase = base
+MarkedLongitude : Path Torus base base
+MarkedLongitude = ⟨u⟩ longitude u
+MarkedMeridian : Path Torus base base
+MarkedMeridian = ⟨v⟩ meridian v
+MarkedSurface : Ext (u v. Torus) [u = 0 ↦ meridian v | u = 1 ↦ meridian v | v = 0 ↦ longitude u | v = 1 ↦ longitude u]
+MarkedSurface = ⟨u v⟩ surface u v

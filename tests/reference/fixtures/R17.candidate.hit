@@ -1,0 +1,1 @@
+hit v1 groupoid { point p; edge a:p->p; }
