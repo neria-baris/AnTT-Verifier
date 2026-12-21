@@ -1,0 +1,269 @@
+-- Formal Foundation library (task 08, layout item 1). One closed ordered unit: no imports, no axioms, no holes, no native extensions.
+-- Authored for this project. pathInduction and basedPathsContract are adapted from the pinned AnTT fixture
+-- fixtures/accept/cubical/J.core.antt (Apache-2.0, Anthropic PBC; commit 3237c1496bb7566637d2bacf51c67d8c984d4e56).
+-- The named/Prim fiber conversion and the Option discriminator follow formal/development-library.core.antt (project code).
+-- See docs/design/formal-foundation.md for the declaration list, dependency order and test plan.
+
+-- 1. Basic types
+data Empty : Type 0 where
+
+data Unit : Type 0 where
+  unit : Unit
+
+record Sigma (A : Type 0) (B : A → Type 0) : Type 0 where
+  fst : A
+  snd : B fst
+
+-- 2. Paths: reflexivity, inverse and composition by filling (hcom), ap, transport
+pathRefl : (A : Type 0) (x : A) → Path A x x
+pathRefl = λ A x. ⟨i⟩ x
+
+pathInverse : (A : Type 0) (x y : A) → Path A x y → Path A y x
+pathInverse = λ A x y p. ⟨j⟩ hcom 0 1 A [j = 0 ↦ k. p @ k | j = 1 ↦ k. x] x
+
+pathCompose : (A : Type 0) (x y z : A) → Path A x y → Path A y z → Path A x z
+pathCompose = λ A x y z p q. ⟨i⟩ hcom 0 1 A [i = 0 ↦ k. x | i = 1 ↦ k. q @ k] (p @ i)
+
+pathApply : (A B : Type 0) (f : A → B) (x y : A) → Path A x y → Path B (f x) (f y)
+pathApply = λ A B f x y p. ⟨i⟩ f (p @ i)
+
+pathTransport : (A : Type 0) (P : A → Type 0) (x y : A) → Path A x y → P x → P y
+pathTransport = λ A P x y p u. coe 0 1 (i. P (p @ i)) u
+
+-- 3. Unit laws, based path induction and the groupoid laws used below
+composeReflRefl : (A : Type 0) (x : A) → Path (Path A x x) (pathCompose A x x x (pathRefl A x) (pathRefl A x)) (pathRefl A x)
+composeReflRefl = λ A x. ⟨j i⟩ hcom j 1 A [i = 0 ↦ k. x | i = 1 ↦ k. x] x
+
+inverseReflRefl : (A : Type 0) (x : A) → Path (Path A x x) (pathInverse A x x (pathRefl A x)) (pathRefl A x)
+inverseReflRefl = λ A x. ⟨j i⟩ hcom j 1 A [i = 0 ↦ k. x | i = 1 ↦ k. x] x
+
+apEta : (A : Type 0) (x y : A) (p : Path A x y) → Path (Path A x y) (pathApply A A (λ z. z) x y p) p
+apEta = λ A x y p. ⟨j⟩ p
+
+BasedPaths : (A : Type 0) (x : A) → Type 0
+BasedPaths = λ A x. {fst : A; snd : Path A x fst}
+
+basedPathsContract : (A : Type 0) (x y : A) (p : Path A x y) → Path (BasedPaths A x) (record {fst = x; snd = ⟨j⟩ x}) (record {fst = y; snd = p})
+basedPathsContract = λ A x y p. ⟨i⟩ record {fst = hcom 0 1 A [i = 0 ↦ k. x | i = 1 ↦ k. p @ k] x; snd = ⟨j⟩ hcom 0 j A [i = 0 ↦ k. x | i = 1 ↦ k. p @ k] x}
+
+pathInduction : (A : Type 0) (x : A) (P : (y : A) → Path A x y → Type 0) → P x (pathRefl A x) → (y : A) (p : Path A x y) → P y p
+pathInduction = λ A x P d y p. coe 0 1 (i. P ((basedPathsContract A x y p @ i).fst) ((basedPathsContract A x y p @ i).snd)) d
+
+pathRightUnit : (A : Type 0) (x y : A) (p : Path A x y) → Path (Path A x y) (pathCompose A x y y p (pathRefl A y)) p
+pathRightUnit = λ A x y p. pathInduction A x (λ z r. Path (Path A x z) (pathCompose A x z z r (pathRefl A z)) r) (composeReflRefl A x) y p
+
+pathLeftUnit : (A : Type 0) (x y : A) (p : Path A x y) → Path (Path A x y) (pathCompose A x x y (pathRefl A x) p) p
+pathLeftUnit = λ A x y p. pathInduction A x (λ z r. Path (Path A x z) (pathCompose A x x z (pathRefl A x) r) r) (composeReflRefl A x) y p
+
+pathEqTrans : (A : Type 0) (x y : A) (p q r : Path A x y) → Path (Path A x y) p q → Path (Path A x y) q r → Path (Path A x y) p r
+pathEqTrans = λ A x y p q r u v. pathCompose (Path A x y) p q r u v
+
+pathEqSym : (A : Type 0) (x y : A) (p q : Path A x y) → Path (Path A x y) p q → Path (Path A x y) q p
+pathEqSym = λ A x y p q u. pathInverse (Path A x y) p q u
+
+composeCongLeft : (A : Type 0) (x y z : A) (p p' : Path A x y) (q : Path A y z) → Path (Path A x y) p p' → Path (Path A x z) (pathCompose A x y z p q) (pathCompose A x y z p' q)
+composeCongLeft = λ A x y z p p' q u. pathApply (Path A x y) (Path A x z) (λ r. pathCompose A x y z r q) p p' u
+
+composeCongRight : (A : Type 0) (x y z : A) (p : Path A x y) (q q' : Path A y z) → Path (Path A y z) q q' → Path (Path A x z) (pathCompose A x y z p q) (pathCompose A x y z p q')
+composeCongRight = λ A x y z p q q' u. pathApply (Path A y z) (Path A x z) (λ r. pathCompose A x y z p r) q q' u
+
+inverseCong : (A : Type 0) (x y : A) (p p' : Path A x y) → Path (Path A x y) p p' → Path (Path A y x) (pathInverse A x y p) (pathInverse A x y p')
+inverseCong = λ A x y p p' u. pathApply (Path A x y) (Path A y x) (λ r. pathInverse A x y r) p p' u
+
+pathInverseLeft : (A : Type 0) (x y : A) (p : Path A x y) → Path (Path A y y) (pathCompose A y x y (pathInverse A x y p) p) (pathRefl A y)
+pathInverseLeft = λ A x y p. pathInduction A x (λ z r. Path (Path A z z) (pathCompose A z x z (pathInverse A x z r) r) (pathRefl A z)) (pathEqTrans A x x (pathCompose A x x x (pathInverse A x x (pathRefl A x)) (pathRefl A x)) (pathCompose A x x x (pathRefl A x) (pathRefl A x)) (pathRefl A x) (composeCongLeft A x x x (pathInverse A x x (pathRefl A x)) (pathRefl A x) (pathRefl A x) (inverseReflRefl A x)) (composeReflRefl A x)) y p
+
+pathInverseRight : (A : Type 0) (x y : A) (p : Path A x y) → Path (Path A x x) (pathCompose A x y x p (pathInverse A x y p)) (pathRefl A x)
+pathInverseRight = λ A x y p. pathInduction A x (λ z r. Path (Path A x x) (pathCompose A x z x r (pathInverse A x z r)) (pathRefl A x)) (pathEqTrans A x x (pathCompose A x x x (pathRefl A x) (pathInverse A x x (pathRefl A x))) (pathCompose A x x x (pathRefl A x) (pathRefl A x)) (pathRefl A x) (composeCongRight A x x x (pathRefl A x) (pathInverse A x x (pathRefl A x)) (pathRefl A x) (inverseReflRefl A x)) (composeReflRefl A x)) y p
+
+pathAssoc : (A : Type 0) (w x y z : A) (p : Path A w x) (q : Path A x y) (r : Path A y z) → Path (Path A w z) (pathCompose A w y z (pathCompose A w x y p q) r) (pathCompose A w x z p (pathCompose A x y z q r))
+pathAssoc = λ A w x y z p q r. pathInduction A y (λ t s. Path (Path A w t) (pathCompose A w y t (pathCompose A w x y p q) s) (pathCompose A w x t p (pathCompose A x y t q s))) (pathEqTrans A w y (pathCompose A w y y (pathCompose A w x y p q) (pathRefl A y)) (pathCompose A w x y p q) (pathCompose A w x y p (pathCompose A x y y q (pathRefl A y))) (pathRightUnit A w y (pathCompose A w x y p q)) (pathEqSym A w y (pathCompose A w x y p (pathCompose A x y y q (pathRefl A y))) (pathCompose A w x y p q) (composeCongRight A w x y p (pathCompose A x y y q (pathRefl A y)) q (pathRightUnit A x y q)))) z r
+
+pathApplyCompose : (A B : Type 0) (h : A → B) (x y z : A) (p : Path A x y) (q : Path A y z) → Path (Path B (h x) (h z)) (pathApply A B h x z (pathCompose A x y z p q)) (pathCompose B (h x) (h y) (h z) (pathApply A B h x y p) (pathApply A B h y z q))
+pathApplyCompose = λ A B h x y z p q. pathInduction A y (λ t s. Path (Path B (h x) (h t)) (pathApply A B h x t (pathCompose A x y t p s)) (pathCompose B (h x) (h y) (h t) (pathApply A B h x y p) (pathApply A B h y t s))) (pathEqTrans B (h x) (h y) (pathApply A B h x y (pathCompose A x y y p (pathRefl A y))) (pathApply A B h x y p) (pathCompose B (h x) (h y) (h y) (pathApply A B h x y p) (pathRefl B (h y))) (pathApply (Path A x y) (Path B (h x) (h y)) (pathApply A B h x y) (pathCompose A x y y p (pathRefl A y)) p (pathRightUnit A x y p)) (pathEqSym B (h x) (h y) (pathCompose B (h x) (h y) (h y) (pathApply A B h x y p) (pathRefl B (h y))) (pathApply A B h x y p) (pathRightUnit B (h x) (h y) (pathApply A B h x y p)))) z q
+
+pathNaturality : (A B : Type 0) (h k : A → B) (H : (a : A) → Path B (h a) (k a)) (x y : A) (p : Path A x y) → Path (Path B (h x) (k y)) (pathCompose B (h x) (k x) (k y) (H x) (pathApply A B k x y p)) (pathCompose B (h x) (h y) (k y) (pathApply A B h x y p) (H y))
+pathNaturality = λ A B h k H x y p. pathInduction A x (λ t s. Path (Path B (h x) (k t)) (pathCompose B (h x) (k x) (k t) (H x) (pathApply A B k x t s)) (pathCompose B (h x) (h t) (k t) (pathApply A B h x t s) (H t))) (pathEqTrans B (h x) (k x) (pathCompose B (h x) (k x) (k x) (H x) (pathRefl B (k x))) (H x) (pathCompose B (h x) (h x) (k x) (pathRefl B (h x)) (H x)) (pathRightUnit B (h x) (k x) (H x)) (pathEqSym B (h x) (k x) (pathCompose B (h x) (h x) (k x) (pathRefl B (h x)) (H x)) (H x) (pathLeftUnit B (h x) (k x) (H x)))) y p
+
+pathUncompose : (A : Type 0) (x y z : A) (p : Path A x y) (r : Path A y z) → Path (Path A x y) (pathCompose A x z y (pathCompose A x y z p r) (pathInverse A y z r)) p
+pathUncompose = λ A x y z p r. pathEqTrans A x y (pathCompose A x z y (pathCompose A x y z p r) (pathInverse A y z r)) (pathCompose A x y y p (pathCompose A y z y r (pathInverse A y z r))) p (pathAssoc A x y z y p r (pathInverse A y z r)) (pathEqTrans A x y (pathCompose A x y y p (pathCompose A y z y r (pathInverse A y z r))) (pathCompose A x y y p (pathRefl A y)) p (composeCongRight A x y y p (pathCompose A y z y r (pathInverse A y z r)) (pathRefl A y) (pathInverseRight A y z r)) (pathRightUnit A x y p))
+
+pathCancelRight : (A : Type 0) (x y z : A) (p q : Path A x y) (r : Path A y z) → Path (Path A x z) (pathCompose A x y z p r) (pathCompose A x y z q r) → Path (Path A x y) p q
+pathCancelRight = λ A x y z p q r u. pathEqTrans A x y p (pathCompose A x z y (pathCompose A x y z p r) (pathInverse A y z r)) q (pathEqSym A x y (pathCompose A x z y (pathCompose A x y z p r) (pathInverse A y z r)) p (pathUncompose A x y z p r)) (pathEqTrans A x y (pathCompose A x z y (pathCompose A x y z p r) (pathInverse A y z r)) (pathCompose A x z y (pathCompose A x y z q r) (pathInverse A y z r)) q (composeCongLeft A x z y (pathCompose A x y z p r) (pathCompose A x y z q r) (pathInverse A y z r) u) (pathUncompose A x y z q r))
+
+pathUncomposeLeft : (A : Type 0) (x y z : A) (p : Path A x y) (q : Path A y z) → Path (Path A y z) (pathCompose A y x z (pathInverse A x y p) (pathCompose A x y z p q)) q
+pathUncomposeLeft = λ A x y z p q. pathEqTrans A y z (pathCompose A y x z (pathInverse A x y p) (pathCompose A x y z p q)) (pathCompose A y y z (pathCompose A y x y (pathInverse A x y p) p) q) q (pathEqSym A y z (pathCompose A y y z (pathCompose A y x y (pathInverse A x y p) p) q) (pathCompose A y x z (pathInverse A x y p) (pathCompose A x y z p q)) (pathAssoc A y x y z (pathInverse A x y p) p q)) (pathEqTrans A y z (pathCompose A y y z (pathCompose A y x y (pathInverse A x y p) p) q) (pathCompose A y y z (pathRefl A y) q) q (composeCongLeft A y y z (pathCompose A y x y (pathInverse A x y p) p) (pathRefl A y) q (pathInverseLeft A x y p)) (pathLeftUnit A y z q))
+
+-- 4. Inverse data and the adjusted counit of a half-adjoint equivalence
+record InverseData (A : Type 0) (B : Type 0) (f : A → B) : Type 0 where
+  inverse : B → A
+  leftInverse : (x : A) → Path A (inverse (f x)) x
+  rightInverse : (y : B) → Path B (f (inverse y)) y
+
+leftInverseNatural : (A B : Type 0) (f : A → B) (d : InverseData A B f) (a : A) → Path (Path A (d.inverse (f (d.inverse (f a)))) (d.inverse (f a))) (d.leftInverse (d.inverse (f a))) (pathApply A A (λ z. d.inverse (f z)) (d.inverse (f a)) a (d.leftInverse a))
+leftInverseNatural = λ A B f d a. pathCancelRight A (d.inverse (f (d.inverse (f a)))) (d.inverse (f a)) a (d.leftInverse (d.inverse (f a))) (pathApply A A (λ z. d.inverse (f z)) (d.inverse (f a)) a (d.leftInverse a)) (d.leftInverse a) (pathNaturality A A (λ z. d.inverse (f z)) (λ z. z) d.leftInverse (d.inverse (f a)) a (d.leftInverse a))
+
+adjustedRightInverse : (A B : Type 0) (f : A → B) (d : InverseData A B f) (y : B) → Path B (f (d.inverse y)) y
+adjustedRightInverse = λ A B f d y. pathCompose B (f (d.inverse y)) (f (d.inverse (f (d.inverse y)))) y (pathInverse B (f (d.inverse (f (d.inverse y)))) (f (d.inverse y)) (d.rightInverse (f (d.inverse y)))) (pathCompose B (f (d.inverse (f (d.inverse y)))) (f (d.inverse y)) y (pathApply A B f (d.inverse (f (d.inverse y))) (d.inverse y) (d.leftInverse (d.inverse y))) (d.rightInverse y))
+
+halfAdjointTriangle : (A B : Type 0) (f : A → B) (d : InverseData A B f) (a : A) → Path (Path B (f (d.inverse (f a))) (f a)) (pathApply A B f (d.inverse (f a)) a (d.leftInverse a)) (adjustedRightInverse A B f d (f a))
+halfAdjointTriangle = λ A B f d a.
+  let q : Path B (f (d.inverse (f a))) (f a) = pathApply A B f (d.inverse (f a)) a (d.leftInverse a) in
+  let E : Path B (f (d.inverse (f (d.inverse (f a))))) (f (d.inverse (f a))) = d.rightInverse (f (d.inverse (f a))) in
+  let e : Path B (f (d.inverse (f a))) (f a) = d.rightInverse (f a) in
+  let m : Path B (f (d.inverse (f (d.inverse (f a))))) (f (d.inverse (f a))) = pathApply A B f (d.inverse (f (d.inverse (f a)))) (d.inverse (f a)) (d.leftInverse (d.inverse (f a))) in
+  let apq : Path B (f (d.inverse (f (d.inverse (f a))))) (f (d.inverse (f a))) = pathApply B B (λ z. f (d.inverse z)) (f (d.inverse (f a))) (f a) q in
+  let E2 : Path (Path B (f (d.inverse (f (d.inverse (f a))))) (f (d.inverse (f a)))) m apq = pathApply (Path A (d.inverse (f (d.inverse (f a)))) (d.inverse (f a))) (Path B (f (d.inverse (f (d.inverse (f a))))) (f (d.inverse (f a)))) (pathApply A B f (d.inverse (f (d.inverse (f a)))) (d.inverse (f a))) (d.leftInverse (d.inverse (f a))) (pathApply A A (λ z. d.inverse (f z)) (d.inverse (f a)) a (d.leftInverse a)) (leftInverseNatural A B f d a) in
+  let N : Path (Path B (f (d.inverse (f (d.inverse (f a))))) (f a)) (pathCompose B (f (d.inverse (f (d.inverse (f a))))) (f (d.inverse (f a))) (f a) E q) (pathCompose B (f (d.inverse (f (d.inverse (f a))))) (f (d.inverse (f a))) (f a) apq e) = pathNaturality B B (λ z. f (d.inverse z)) (λ z. z) d.rightInverse (f (d.inverse (f a))) (f a) q in
+  pathEqSym B (f (d.inverse (f a))) (f a) (pathCompose B (f (d.inverse (f a))) (f (d.inverse (f (d.inverse (f a))))) (f a) (pathInverse B (f (d.inverse (f (d.inverse (f a))))) (f (d.inverse (f a))) E) (pathCompose B (f (d.inverse (f (d.inverse (f a))))) (f (d.inverse (f a))) (f a) m e)) q
+    (pathEqTrans B (f (d.inverse (f a))) (f a) (pathCompose B (f (d.inverse (f a))) (f (d.inverse (f (d.inverse (f a))))) (f a) (pathInverse B (f (d.inverse (f (d.inverse (f a))))) (f (d.inverse (f a))) E) (pathCompose B (f (d.inverse (f (d.inverse (f a))))) (f (d.inverse (f a))) (f a) m e))
+       (pathCompose B (f (d.inverse (f a))) (f (d.inverse (f (d.inverse (f a))))) (f a) (pathInverse B (f (d.inverse (f (d.inverse (f a))))) (f (d.inverse (f a))) E) (pathCompose B (f (d.inverse (f (d.inverse (f a))))) (f (d.inverse (f a))) (f a) apq e))
+       q
+       (composeCongRight B (f (d.inverse (f a))) (f (d.inverse (f (d.inverse (f a))))) (f a) (pathInverse B (f (d.inverse (f (d.inverse (f a))))) (f (d.inverse (f a))) E) (pathCompose B (f (d.inverse (f (d.inverse (f a))))) (f (d.inverse (f a))) (f a) m e) (pathCompose B (f (d.inverse (f (d.inverse (f a))))) (f (d.inverse (f a))) (f a) apq e) (composeCongLeft B (f (d.inverse (f (d.inverse (f a))))) (f (d.inverse (f a))) (f a) m apq e E2))
+       (pathEqTrans B (f (d.inverse (f a))) (f a) (pathCompose B (f (d.inverse (f a))) (f (d.inverse (f (d.inverse (f a))))) (f a) (pathInverse B (f (d.inverse (f (d.inverse (f a))))) (f (d.inverse (f a))) E) (pathCompose B (f (d.inverse (f (d.inverse (f a))))) (f (d.inverse (f a))) (f a) apq e))
+          (pathCompose B (f (d.inverse (f a))) (f (d.inverse (f (d.inverse (f a))))) (f a) (pathInverse B (f (d.inverse (f (d.inverse (f a))))) (f (d.inverse (f a))) E) (pathCompose B (f (d.inverse (f (d.inverse (f a))))) (f (d.inverse (f a))) (f a) E q))
+          q
+          (composeCongRight B (f (d.inverse (f a))) (f (d.inverse (f (d.inverse (f a))))) (f a) (pathInverse B (f (d.inverse (f (d.inverse (f a))))) (f (d.inverse (f a))) E) (pathCompose B (f (d.inverse (f (d.inverse (f a))))) (f (d.inverse (f a))) (f a) apq e) (pathCompose B (f (d.inverse (f (d.inverse (f a))))) (f (d.inverse (f a))) (f a) E q) (pathEqSym B (f (d.inverse (f (d.inverse (f a))))) (f a) (pathCompose B (f (d.inverse (f (d.inverse (f a))))) (f (d.inverse (f a))) (f a) E q) (pathCompose B (f (d.inverse (f (d.inverse (f a))))) (f (d.inverse (f a))) (f a) apq e) N))
+          (pathUncomposeLeft B (f (d.inverse (f (d.inverse (f a))))) (f (d.inverse (f a))) (f a) E q)))
+
+-- 5. Contractibility, fibers and equivalences as in the mathematical specification (center-to-point contraction)
+record IsContr (A : Type 0) : Type 0 where
+  center : A
+  contract : (x : A) → Path A center x
+
+record Fiber (A : Type 0) (B : Type 0) (f : A → B) (y : B) : Type 0 where
+  preimage : A
+  witness : Path B (f preimage) y
+
+record IsEquiv (A : Type 0) (B : Type 0) (f : A → B) : Type 0 where
+  fiberContractible : (y : B) → IsContr (Fiber A B f y)
+
+applyOverPath : (A B : Type 0) (f : A → B) (a a' : A) (q : Path A a a') → PathP (l. Path B (f (q @ l)) (f a')) (pathApply A B f a a' q) (pathRefl B (f a'))
+applyOverPath = λ A B f a a' q. pathInduction A a (λ t s. PathP (l. Path B (f (s @ l)) (f t)) (pathApply A B f a t s) (pathRefl B (f t))) (⟨l⟩ pathRefl B (f a)) a' q
+
+fiberPathAtRefl : (A B : Type 0) (f : A → B) (d : InverseData A B f) (x : A) → Path (Fiber A B f (f x)) (record {preimage = d.inverse (f x); witness = adjustedRightInverse A B f d (f x)}) (record {preimage = x; witness = pathRefl B (f x)})
+fiberPathAtRefl = λ A B f d x. ⟨l⟩ record {preimage = d.leftInverse x @ l; witness = (pathTransport (Path B (f (d.inverse (f x))) (f x)) (λ z. PathP (k. Path B (f (d.leftInverse x @ k)) (f x)) z (pathRefl B (f x))) (pathApply A B f (d.inverse (f x)) x (d.leftInverse x)) (adjustedRightInverse A B f d (f x)) (halfAdjointTriangle A B f d x) (applyOverPath A B f (d.inverse (f x)) x (d.leftInverse x))) @ l}
+
+fiberPathToCenter : (A B : Type 0) (f : A → B) (d : InverseData A B f) (y : B) (x : A) (p : Path B (f x) y) → Path (Fiber A B f y) (record {preimage = d.inverse y; witness = adjustedRightInverse A B f d y}) (record {preimage = x; witness = p})
+fiberPathToCenter = λ A B f d y x p. pathInduction B (f x) (λ t s. Path (Fiber A B f t) (record {preimage = d.inverse t; witness = adjustedRightInverse A B f d t}) (record {preimage = x; witness = s})) (fiberPathAtRefl A B f d x) y p
+
+inverseToEquiv : (A B : Type 0) (f : A → B) → InverseData A B f → IsEquiv A B f
+inverseToEquiv = λ A B f d. record {fiberContractible = λ y. record {center = record {preimage = d.inverse y; witness = adjustedRightInverse A B f d y}; contract = λ w. fiberPathToCenter A B f d y w.preimage w.witness}}
+
+-- 6. Filler, eliminators, extensionality, symmetry, injection and invariance
+pathComposeFiller : (A : Type 0) (x y z : A) (p : Path A x y) (q : Path A y z) → PathP (j. Path A x (q @ j)) p (pathCompose A x y z p q)
+pathComposeFiller = λ A x y z p q. ⟨j i⟩ hcom 0 j A [i = 0 ↦ k. x | i = 1 ↦ k. q @ k] (p @ i)
+
+emptyElim0 : (A : Type 0) → Empty → A
+emptyElim0 = λ A x. elim Empty {0} (λ _. A) x
+
+emptyElim1 : (A : Type 1) → Empty → A
+emptyElim1 = λ A x. elim Empty {1} (λ _. A) x
+
+unitPath : (x : Unit) → Path Unit unit x
+unitPath = λ x. elim Unit {0} (λ y. Path Unit unit y) (⟨i⟩ unit) x
+
+unitContr : IsContr Unit
+unitContr = record {center = unit; contract = unitPath}
+
+isProp : Type 0 → Type 0
+isProp = λ X. (x y : X) → Path X x y
+
+isSet : Type 0 → Type 0
+isSet = λ X. (x y : X) → isProp (Path X x y)
+
+functionExtensionality : (A : Type 0) (B : A → Type 0) (f g : (x : A) → B x) → ((x : A) → Path (B x) (f x) (g x)) → Path ((x : A) → B x) f g
+functionExtensionality = λ A B f g h. ⟨i⟩ λ x. h x @ i
+
+functionApplication : (A : Type 0) (B : A → Type 0) (f g : (x : A) → B x) → Path ((x : A) → B x) f g → (x : A) → Path (B x) (f x) (g x)
+functionApplication = λ A B f g p x. ⟨i⟩ (p @ i) x
+
+sigmaExtensionality : (A : Type 0) (B : A → Type 0) (a a' : A) (b : B a) (b' : B a') (q : Path A a a') → PathP (i. B (q @ i)) b b' → Path (Sigma A B) (record {fst = a; snd = b}) (record {fst = a'; snd = b'})
+sigmaExtensionality = λ A B a a' b b' q r. ⟨i⟩ record {fst = q @ i; snd = r @ i}
+
+sigmaPathFst : (A : Type 0) (B : A → Type 0) (s t : Sigma A B) → Path (Sigma A B) s t → Path A s.fst t.fst
+sigmaPathFst = λ A B s t p. ⟨i⟩ (p @ i).fst
+
+sigmaPathSnd : (A : Type 0) (B : A → Type 0) (s t : Sigma A B) (p : Path (Sigma A B) s t) → PathP (i. B (sigmaPathFst A B s t p @ i)) s.snd t.snd
+sigmaPathSnd = λ A B s t p. ⟨i⟩ (p @ i).snd
+
+equivalenceInverseData : (A B : Type 0) (f : A → B) → IsEquiv A B f → InverseData A B f
+equivalenceInverseData = λ A B f e. record {inverse = λ y. (e.fiberContractible y).center.preimage; leftInverse = λ x. pathApply (Fiber A B f (f x)) A (λ w. w.preimage) (e.fiberContractible (f x)).center (record {preimage = x; witness = pathRefl B (f x)}) ((e.fiberContractible (f x)).contract (record {preimage = x; witness = pathRefl B (f x)})); rightInverse = λ y. (e.fiberContractible y).center.witness}
+
+equivalenceInverse : (A B : Type 0) (f : A → B) → IsEquiv A B f → B → A
+equivalenceInverse = λ A B f e y. (equivalenceInverseData A B f e).inverse y
+
+equivalenceSymmetric : (A B : Type 0) (f : A → B) (e : IsEquiv A B f) → IsEquiv B A (equivalenceInverse A B f e)
+equivalenceSymmetric = λ A B f e. inverseToEquiv B A (equivalenceInverse A B f e) (record {inverse = f; leftInverse = (equivalenceInverseData A B f e).rightInverse; rightInverse = (equivalenceInverseData A B f e).leftInverse})
+
+record Equivalence (A : Type 0) (B : Type 0) : Type 0 where
+  map : A → B
+  isEquivalence : IsEquiv A B map
+
+equivalenceSymmetricPackage : (A B : Type 0) → Equivalence A B → Equivalence B A
+equivalenceSymmetricPackage = λ A B e. record {map = equivalenceInverse A B e.map e.isEquivalence; isEquivalence = equivalenceSymmetric A B e.map e.isEquivalence}
+
+inverseRetractsPaths : (A B : Type 0) (f : A → B) (d : InverseData A B f) (x y : A) (p : Path A x y) → Path (Path A x y) p (pathCompose A x (d.inverse (f x)) y (pathInverse A (d.inverse (f x)) x (d.leftInverse x)) (pathCompose A (d.inverse (f x)) (d.inverse (f y)) y (pathApply B A d.inverse (f x) (f y) (pathApply A B f x y p)) (d.leftInverse y)))
+inverseRetractsPaths = λ A B f d x y p. pathEqSym A x y (pathCompose A x (d.inverse (f x)) y (pathInverse A (d.inverse (f x)) x (d.leftInverse x)) (pathCompose A (d.inverse (f x)) (d.inverse (f y)) y (pathApply B A d.inverse (f x) (f y) (pathApply A B f x y p)) (d.leftInverse y))) p (pathEqTrans A x y (pathCompose A x (d.inverse (f x)) y (pathInverse A (d.inverse (f x)) x (d.leftInverse x)) (pathCompose A (d.inverse (f x)) (d.inverse (f y)) y (pathApply B A d.inverse (f x) (f y) (pathApply A B f x y p)) (d.leftInverse y))) (pathCompose A x (d.inverse (f x)) y (pathInverse A (d.inverse (f x)) x (d.leftInverse x)) (pathCompose A (d.inverse (f x)) x y (d.leftInverse x) p)) p (composeCongRight A x (d.inverse (f x)) y (pathInverse A (d.inverse (f x)) x (d.leftInverse x)) (pathCompose A (d.inverse (f x)) (d.inverse (f y)) y (pathApply B A d.inverse (f x) (f y) (pathApply A B f x y p)) (d.leftInverse y)) (pathCompose A (d.inverse (f x)) x y (d.leftInverse x) p) (pathEqSym A (d.inverse (f x)) y (pathCompose A (d.inverse (f x)) x y (d.leftInverse x) p) (pathCompose A (d.inverse (f x)) (d.inverse (f y)) y (pathApply B A d.inverse (f x) (f y) (pathApply A B f x y p)) (d.leftInverse y)) (pathNaturality A A (λ z. d.inverse (f z)) (λ z. z) d.leftInverse x y p))) (pathUncomposeLeft A (d.inverse (f x)) x y (d.leftInverse x) p))
+
+inverseInjectiveOnPaths : (A B : Type 0) (f : A → B) (d : InverseData A B f) (x y : A) (p q : Path A x y) → Path (Path B (f x) (f y)) (pathApply A B f x y p) (pathApply A B f x y q) → Path (Path A x y) p q
+inverseInjectiveOnPaths = λ A B f d x y p q h. pathEqTrans A x y p (pathCompose A x (d.inverse (f x)) y (pathInverse A (d.inverse (f x)) x (d.leftInverse x)) (pathCompose A (d.inverse (f x)) (d.inverse (f y)) y (pathApply B A d.inverse (f x) (f y) (pathApply A B f x y p)) (d.leftInverse y))) q (inverseRetractsPaths A B f d x y p) (pathEqTrans A x y (pathCompose A x (d.inverse (f x)) y (pathInverse A (d.inverse (f x)) x (d.leftInverse x)) (pathCompose A (d.inverse (f x)) (d.inverse (f y)) y (pathApply B A d.inverse (f x) (f y) (pathApply A B f x y p)) (d.leftInverse y))) (pathCompose A x (d.inverse (f x)) y (pathInverse A (d.inverse (f x)) x (d.leftInverse x)) (pathCompose A (d.inverse (f x)) (d.inverse (f y)) y (pathApply B A d.inverse (f x) (f y) (pathApply A B f x y q)) (d.leftInverse y))) q (composeCongRight A x (d.inverse (f x)) y (pathInverse A (d.inverse (f x)) x (d.leftInverse x)) (pathCompose A (d.inverse (f x)) (d.inverse (f y)) y (pathApply B A d.inverse (f x) (f y) (pathApply A B f x y p)) (d.leftInverse y)) (pathCompose A (d.inverse (f x)) (d.inverse (f y)) y (pathApply B A d.inverse (f x) (f y) (pathApply A B f x y q)) (d.leftInverse y)) (composeCongLeft A (d.inverse (f x)) (d.inverse (f y)) y (pathApply B A d.inverse (f x) (f y) (pathApply A B f x y p)) (pathApply B A d.inverse (f x) (f y) (pathApply A B f x y q)) (d.leftInverse y) (pathApply (Path B (f x) (f y)) (Path A (d.inverse (f x)) (d.inverse (f y))) (pathApply B A d.inverse (f x) (f y)) (pathApply A B f x y p) (pathApply A B f x y q) h))) (pathEqSym A x y q (pathCompose A x (d.inverse (f x)) y (pathInverse A (d.inverse (f x)) x (d.leftInverse x)) (pathCompose A (d.inverse (f x)) (d.inverse (f y)) y (pathApply B A d.inverse (f x) (f y) (pathApply A B f x y q)) (d.leftInverse y))) (inverseRetractsPaths A B f d x y q)))
+
+inverseInjective : (A B : Type 0) (f : A → B) (d : InverseData A B f) (x y : A) → Path B (f x) (f y) → Path A x y
+inverseInjective = λ A B f d x y p. pathCompose A x (d.inverse (f x)) y (pathInverse A (d.inverse (f x)) x (d.leftInverse x)) (pathCompose A (d.inverse (f x)) (d.inverse (f y)) y (pathApply B A d.inverse (f x) (f y) p) (d.leftInverse y))
+
+equivalenceInjective : (A B : Type 0) (f : A → B) → IsEquiv A B f → (x y : A) → Path B (f x) (f y) → Path A x y
+equivalenceInjective = λ A B f e x y p. inverseInjective A B f (equivalenceInverseData A B f e) x y p
+
+equivalenceInjectiveOnPaths : (A B : Type 0) (f : A → B) → IsEquiv A B f → (x y : A) (p q : Path A x y) → Path (Path B (f x) (f y)) (pathApply A B f x y p) (pathApply A B f x y q) → Path (Path A x y) p q
+equivalenceInjectiveOnPaths = λ A B f e x y p q h. inverseInjectiveOnPaths A B f (equivalenceInverseData A B f e) x y p q h
+
+propInvariantUnderEquivalence : (A B : Type 0) (f : A → B) → IsEquiv A B f → isProp B → isProp A
+propInvariantUnderEquivalence = λ A B f e hB x y. equivalenceInjective A B f e x y (hB (f x) (f y))
+
+setInvariantUnderEquivalence : (A B : Type 0) (f : A → B) → IsEquiv A B f → isSet B → isSet A
+setInvariantUnderEquivalence = λ A B f e hB x y p q. equivalenceInjectiveOnPaths A B f e x y p q (hB (f x) (f y) (pathApply A B f x y p) (pathApply A B f x y q))
+
+-- 7. Constructor disjointness by dependent elimination (level 1 into Type 0)
+data Option (A : Type 0) : Type 0 where
+  none : Option A
+  some : A → Option A
+
+optionDiscriminator : (A : Type 0) → Option A → Type 0
+optionDiscriminator = λ A x. elim Option {1} A (λ _. Type 0) Unit (λ _. Empty) x
+
+optionNoneNotSome : (A : Type 0) (x : A) → Path (Option A) none (some x) → Empty
+optionNoneNotSome = λ A x p. pathTransport (Option A) (optionDiscriminator A) none (some x) p unit
+
+optionSomeInjective : (A : Type 0) (x y : A) → Path (Option A) (some x) (some y) → Path A x y
+optionSomeInjective = λ A x y p. pathApply (Option A) A (λ o. elim Option {0} A (λ _. A) x (λ a. a) o) (some x) (some y) p
+
+-- 8. Conversion between named fibers and the kernel Prim.Fiber, Prim.IsContr, Prim.Equiv (r = fiberToPrim, s = fiberFromPrim, rho = fiberPrimRoundtrip, sigma = fiberNamedRoundtrip)
+fiberToPrim : (A B : Type 0) (f : A → B) (y : B) → Fiber A B f y → Prim.Fiber {0} A B f y
+fiberToPrim = λ A B f y w. record {0 = w.preimage; 1 = w.witness}
+
+fiberFromPrim : (A B : Type 0) (f : A → B) (y : B) → Prim.Fiber {0} A B f y → Fiber A B f y
+fiberFromPrim = λ A B f y w. record {preimage = w.0; witness = w.1}
+
+fiberPrimRoundtrip : (A B : Type 0) (f : A → B) (y : B) (w : Prim.Fiber {0} A B f y) → Path (Prim.Fiber {0} A B f y) (fiberToPrim A B f y (fiberFromPrim A B f y w)) w
+fiberPrimRoundtrip = λ A B f y w. ⟨i⟩ record {0 = w.0; 1 = w.1}
+
+fiberNamedRoundtrip : (A B : Type 0) (f : A → B) (y : B) (w : Fiber A B f y) → Path (Fiber A B f y) (fiberFromPrim A B f y (fiberToPrim A B f y w)) w
+fiberNamedRoundtrip = λ A B f y w. ⟨i⟩ record {preimage = w.preimage; witness = w.witness}
+namedFiberContrToPrim : (A B : Type 0) (f : A → B) (y : B) → IsContr (Fiber A B f y) → Prim.IsContr {0} (Prim.Fiber {0} A B f y)
+namedFiberContrToPrim = λ A B f y c. record {0 = fiberToPrim A B f y c.center; 1 = λ z. pathCompose (Prim.Fiber {0} A B f y) z (fiberToPrim A B f y (fiberFromPrim A B f y z)) (fiberToPrim A B f y c.center) (pathInverse (Prim.Fiber {0} A B f y) (fiberToPrim A B f y (fiberFromPrim A B f y z)) z (fiberPrimRoundtrip A B f y z)) (pathInverse (Prim.Fiber {0} A B f y) (fiberToPrim A B f y c.center) (fiberToPrim A B f y (fiberFromPrim A B f y z)) (pathApply (Fiber A B f y) (Prim.Fiber {0} A B f y) (fiberToPrim A B f y) c.center (fiberFromPrim A B f y z) (c.contract (fiberFromPrim A B f y z))))}
+
+primFiberContrToNamed : (A B : Type 0) (f : A → B) (y : B) → Prim.IsContr {0} (Prim.Fiber {0} A B f y) → IsContr (Fiber A B f y)
+primFiberContrToNamed = λ A B f y c. record {center = fiberFromPrim A B f y c.0; contract = λ w. pathCompose (Fiber A B f y) (fiberFromPrim A B f y c.0) (fiberFromPrim A B f y (fiberToPrim A B f y w)) w (pathInverse (Fiber A B f y) (fiberFromPrim A B f y (fiberToPrim A B f y w)) (fiberFromPrim A B f y c.0) (pathApply (Prim.Fiber {0} A B f y) (Fiber A B f y) (fiberFromPrim A B f y) (fiberToPrim A B f y w) c.0 (c.1 (fiberToPrim A B f y w)))) (fiberNamedRoundtrip A B f y w)}
+
+namedEquivToPrim : (A B : Type 0) (f : A → B) → IsEquiv A B f → Prim.Equiv {0} A B
+namedEquivToPrim = λ A B f e. record {0 = f; 1 = λ y. namedFiberContrToPrim A B f y (e.fiberContractible y)}
+
+primEquivToNamed : (A B : Type 0) (e : Prim.Equiv {0} A B) → IsEquiv A B e.0
+primEquivToNamed = λ A B e. record {fiberContractible = λ y. primFiberContrToNamed A B e.0 y (e.1 y)}
+
+namedEquivToPrimMap : (A B : Type 0) (f : A → B) (e : IsEquiv A B f) → Path (A → B) (namedEquivToPrim A B f e).0 f
+namedEquivToPrimMap = λ A B f e. ⟨i⟩ f
+
+primEquivToNamedMap : (A B : Type 0) (e : Prim.Equiv {0} A B) → Path (A → B) (namedEquivToPrim A B e.0 (primEquivToNamed A B e)).0 e.0
+primEquivToNamedMap = λ A B e. ⟨i⟩ e.0
