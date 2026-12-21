@@ -1,0 +1,252 @@
+-- Bridging proofs of the independently written statements N_R06, P_R07, N_R08, N_R09, P_R10, P_R20, P_R21. Checked after
+-- formal/foundation, reflections, markings, finite, separation, tests/reference/independent/formal-statements.core.antt and
+-- formal/separation-targets.core.antt, in that order. The library never depends on this unit. Each theorem is ascribed the exact
+-- statement type. No imports, axioms, holes or native code. Class data (representatives and class map) is redone per nominal type;
+-- the generic lemmas (classSetPropTwoClasses, classCardinalityObstruction, finiteMarkedClassEquivalence,
+-- markedEquivalenceCompatible, propTruncInhabitedPairEquivalence) come from formal/finite.core.antt. See docs/design/formal-finite.md.
+
+-- Witness to library equivalence
+witnessEquivalence_R06 : Witness_R06 → Equivalence TypeA_R06 TypeB_R06
+witnessEquivalence_R06 = λ w. record {map = w.map; isEquivalence = w.equiv}
+
+witnessEquivalence_R07 : Witness_R07 → Equivalence TypeA_R07 TypeB_R07
+witnessEquivalence_R07 = λ w. record {map = w.map; isEquivalence = w.equiv}
+
+witnessEquivalence_R08 : Witness_R08 → Equivalence TypeA_R08 TypeB_R08
+witnessEquivalence_R08 = λ w. record {map = w.map; isEquivalence = w.equiv}
+
+witnessEquivalence_R09 : Witness_R09 → Equivalence TypeA_R09 TypeB_R09
+witnessEquivalence_R09 = λ w. record {map = w.map; isEquivalence = w.equiv}
+
+-- R06: set truncation of two points against the proposition truncation
+
+cls_R06 : RawSpec_R06 → Fin nat2
+cls_R06 = λ x. elim RawSpec_R06 {0} (λ _. Fin nat2) (finFirst nat1) (finNext nat1 (finFirst natZero)) x
+
+rep_R06 : Fin nat2 → RawSpec_R06
+rep_R06 = λ i. elim Option {0} (Option Empty) (λ _. RawSpec_R06) s06_a (λ _. s06_b) i
+
+classData_R06 : ClassData RawSpec_R06 nat2
+classData_R06 = record {
+  cls = cls_R06;
+  rep = rep_R06;
+  clsRep = λ i. elim Option {0} (Option Empty) (λ t. Path (Fin nat2) (cls_R06 (rep_R06 t)) t) (pathRefl (Fin nat2) (finFirst nat1)) (λ y. elim Option {0} Empty (λ z. Path (Fin nat2) (cls_R06 (rep_R06 (some z))) (some z)) (pathRefl (Fin nat2) (finNext nat1 (finFirst natZero))) (λ z. emptyElim0 (Path (Fin nat2) (cls_R06 (rep_R06 (some (some z)))) (some (some z))) z) y) i;
+  repCls = λ x. elim RawSpec_R06 {0} (λ t. Path (SetTrunc RawSpec_R06) (setInc (rep_R06 (cls_R06 t))) (setInc t)) (pathRefl (SetTrunc RawSpec_R06) (setInc s06_a)) (pathRefl (SetTrunc RawSpec_R06) (setInc s06_b)) x}
+
+proof_N_R06 : N_R06
+proof_N_R06 = λ w. classSetPropTwoClasses RawSpec_R06 RawCand_R06 natZero classData_R06 (witnessEquivalence_R06 w)
+
+-- R20: the proposition truncations of two inhabited types are equivalent (empty marks, so the marking is reflexivity)
+proof_P_R20 : P_R20
+proof_P_R20 = record {
+  map = (propTruncInhabitedPairEquivalence RawSpec_R20 RawCand_R20 s20_a c20_a).map;
+  equiv = (propTruncInhabitedPairEquivalence RawSpec_R20 RawCand_R20 s20_a c20_a).isEquivalence;
+  marking = pathRefl (MarksEmpty TypeB_R20) unit}
+
+-- R07: two points with one edge against two points with two parallel edges, both one class
+
+cls_A_R07 : RawSpec_R07 → Fin nat1
+cls_A_R07 = λ x. elim RawSpec_R07 {0} (λ _. Fin nat1) (finFirst natZero) (finFirst natZero) (⟨i⟩ finFirst natZero) x
+
+classData_A_R07 : ClassData RawSpec_R07 nat1
+classData_A_R07 = record {
+  cls = cls_A_R07;
+  rep = λ i. s07_a;
+  clsRep = λ i. finOneIsProp (finFirst natZero) i;
+  repCls = λ x. elim RawSpec_R07 {0} (λ t. Path (SetTrunc RawSpec_R07) (setInc s07_a) (setInc t)) (pathRefl (SetTrunc RawSpec_R07) (setInc s07_a))
+    (⟨j⟩ setInc (s07_e j))
+    (pathpOverProps (λ (i : 𝕀). Path (SetTrunc RawSpec_R07) (setInc s07_a) (setInc (s07_e i))) (λ (i : 𝕀). setTruncIsSet RawSpec_R07 (setInc s07_a) (setInc (s07_e i))) (pathRefl (SetTrunc RawSpec_R07) (setInc s07_a)) (⟨j⟩ setInc (s07_e j))) x}
+
+cls_B_R07 : RawCand_R07 → Fin nat1
+cls_B_R07 = λ x. elim RawCand_R07 {0} (λ _. Fin nat1) (finFirst natZero) (finFirst natZero) (⟨i⟩ finFirst natZero) (⟨i⟩ finFirst natZero) x
+
+classData_B_R07 : ClassData RawCand_R07 nat1
+classData_B_R07 = record {
+  cls = cls_B_R07;
+  rep = λ i. c07_a;
+  clsRep = λ i. finOneIsProp (finFirst natZero) i;
+  repCls = λ x. elim RawCand_R07 {0} (λ t. Path (SetTrunc RawCand_R07) (setInc c07_a) (setInc t)) (pathRefl (SetTrunc RawCand_R07) (setInc c07_a))
+    (⟨j⟩ setInc (c07_e j))
+    (pathpOverProps (λ (i : 𝕀). Path (SetTrunc RawCand_R07) (setInc c07_a) (setInc (c07_e i))) (λ (i : 𝕀). setTruncIsSet RawCand_R07 (setInc c07_a) (setInc (c07_e i))) (pathRefl (SetTrunc RawCand_R07) (setInc c07_a)) (⟨j⟩ setInc (c07_e j)))
+    (pathpOverProps (λ (i : 𝕀). Path (SetTrunc RawCand_R07) (setInc c07_a) (setInc (c07_f i))) (λ (i : 𝕀). setTruncIsSet RawCand_R07 (setInc c07_a) (setInc (c07_f i))) (pathRefl (SetTrunc RawCand_R07) (setInc c07_a)) (⟨j⟩ setInc (c07_e j))) x}
+
+markCompatibleEmpty_R07 : MarkCompatible natZero nat1 nat1 (λ s. cls_A_R07 (emptyElim0 RawSpec_R07 s)) (λ s. cls_B_R07 (emptyElim0 RawCand_R07 s))
+markCompatibleEmpty_R07 = record {srcToDst = λ s t p. emptyElim0 (Path (Fin nat1) (cls_B_R07 (emptyElim0 RawCand_R07 s)) (cls_B_R07 (emptyElim0 RawCand_R07 t))) s; dstToSrc = λ s t p. emptyElim0 (Path (Fin nat1) (cls_A_R07 (emptyElim0 RawSpec_R07 s)) (cls_A_R07 (emptyElim0 RawSpec_R07 t))) s}
+
+equivalence_R07 : Equivalence (SetTrunc RawSpec_R07) (SetTrunc RawCand_R07)
+equivalence_R07 = (finiteMarkedClassEquivalence RawSpec_R07 RawCand_R07 nat1 classData_A_R07 classData_B_R07 natZero (λ s. emptyElim0 RawSpec_R07 s) (λ s. emptyElim0 RawCand_R07 s) markCompatibleEmpty_R07).fst
+
+proof_P_R07 : P_R07
+proof_P_R07 = record {
+  map = equivalence_R07.map;
+  equiv = equivalence_R07.isEquivalence;
+  marking = pathRefl (MarksEmpty TypeB_R07) unit}
+
+-- R08: one class (edge) against two classes (two points): sizes differ
+
+cls_A_R08 : RawSpec_R08 → Fin nat1
+cls_A_R08 = λ x. elim RawSpec_R08 {0} (λ _. Fin nat1) (finFirst natZero) (finFirst natZero) (⟨i⟩ finFirst natZero) x
+
+classData_A_R08 : ClassData RawSpec_R08 nat1
+classData_A_R08 = record {
+  cls = cls_A_R08;
+  rep = λ i. s08_a;
+  clsRep = λ i. finOneIsProp (finFirst natZero) i;
+  repCls = λ x. elim RawSpec_R08 {0} (λ t. Path (SetTrunc RawSpec_R08) (setInc s08_a) (setInc t)) (pathRefl (SetTrunc RawSpec_R08) (setInc s08_a))
+    (⟨j⟩ setInc (s08_e j))
+    (pathpOverProps (λ (i : 𝕀). Path (SetTrunc RawSpec_R08) (setInc s08_a) (setInc (s08_e i))) (λ (i : 𝕀). setTruncIsSet RawSpec_R08 (setInc s08_a) (setInc (s08_e i))) (pathRefl (SetTrunc RawSpec_R08) (setInc s08_a)) (⟨j⟩ setInc (s08_e j))) x}
+
+cls_B_R08 : RawCand_R08 → Fin nat2
+cls_B_R08 = λ x. elim RawCand_R08 {0} (λ _. Fin nat2) (finFirst nat1) (finNext nat1 (finFirst natZero)) x
+
+rep_B_R08 : Fin nat2 → RawCand_R08
+rep_B_R08 = λ i. elim Option {0} (Option Empty) (λ _. RawCand_R08) c08_a (λ _. c08_b) i
+
+classData_B_R08 : ClassData RawCand_R08 nat2
+classData_B_R08 = record {
+  cls = cls_B_R08;
+  rep = rep_B_R08;
+  clsRep = λ i. elim Option {0} (Option Empty) (λ t. Path (Fin nat2) (cls_B_R08 (rep_B_R08 t)) t) (pathRefl (Fin nat2) (finFirst nat1)) (λ y. elim Option {0} Empty (λ z. Path (Fin nat2) (cls_B_R08 (rep_B_R08 (some z))) (some z)) (pathRefl (Fin nat2) (finNext nat1 (finFirst natZero))) (λ z. emptyElim0 (Path (Fin nat2) (cls_B_R08 (rep_B_R08 (some (some z)))) (some (some z))) z) y) i;
+  repCls = λ x. elim RawCand_R08 {0} (λ t. Path (SetTrunc RawCand_R08) (setInc (rep_B_R08 (cls_B_R08 t))) (setInc t)) (pathRefl (SetTrunc RawCand_R08) (setInc c08_a)) (pathRefl (SetTrunc RawCand_R08) (setInc c08_b)) x}
+
+proof_N_R08 : N_R08
+proof_N_R08 = λ w. natOneNotTwo (classCardinalityObstruction RawSpec_R08 RawCand_R08 nat1 nat2 classData_A_R08 classData_B_R08 (witnessEquivalence_R08 w))
+
+-- R09 and R10: spec two points; candidate points a b c with an edge a -> c, two classes {a,c} and {b}
+
+cls_A_R09 : RawSpec_R09 → Fin nat2
+cls_A_R09 = λ x. elim RawSpec_R09 {0} (λ _. Fin nat2) (finFirst nat1) (finNext nat1 (finFirst natZero)) x
+
+rep_A_R09 : Fin nat2 → RawSpec_R09
+rep_A_R09 = λ i. elim Option {0} (Option Empty) (λ _. RawSpec_R09) s09_a (λ _. s09_b) i
+
+classData_A_R09 : ClassData RawSpec_R09 nat2
+classData_A_R09 = record {
+  cls = cls_A_R09;
+  rep = rep_A_R09;
+  clsRep = λ i. elim Option {0} (Option Empty) (λ t. Path (Fin nat2) (cls_A_R09 (rep_A_R09 t)) t) (pathRefl (Fin nat2) (finFirst nat1)) (λ y. elim Option {0} Empty (λ z. Path (Fin nat2) (cls_A_R09 (rep_A_R09 (some z))) (some z)) (pathRefl (Fin nat2) (finNext nat1 (finFirst natZero))) (λ z. emptyElim0 (Path (Fin nat2) (cls_A_R09 (rep_A_R09 (some (some z)))) (some (some z))) z) y) i;
+  repCls = λ x. elim RawSpec_R09 {0} (λ t. Path (SetTrunc RawSpec_R09) (setInc (rep_A_R09 (cls_A_R09 t))) (setInc t)) (pathRefl (SetTrunc RawSpec_R09) (setInc s09_a)) (pathRefl (SetTrunc RawSpec_R09) (setInc s09_b)) x}
+
+cls_B_R09 : RawCand_R09 → Fin nat2
+cls_B_R09 = λ x. elim RawCand_R09 {0} (λ _. Fin nat2) (finFirst nat1) (finNext nat1 (finFirst natZero)) (finFirst nat1) (⟨i⟩ finFirst nat1) x
+
+rep_B_R09 : Fin nat2 → RawCand_R09
+rep_B_R09 = λ i. elim Option {0} (Option Empty) (λ _. RawCand_R09) c09_a (λ _. c09_b) i
+
+classData_B_R09 : ClassData RawCand_R09 nat2
+classData_B_R09 = record {
+  cls = cls_B_R09;
+  rep = rep_B_R09;
+  clsRep = λ i. elim Option {0} (Option Empty) (λ t. Path (Fin nat2) (cls_B_R09 (rep_B_R09 t)) t) (pathRefl (Fin nat2) (finFirst nat1)) (λ y. elim Option {0} Empty (λ z. Path (Fin nat2) (cls_B_R09 (rep_B_R09 (some z))) (some z)) (pathRefl (Fin nat2) (finNext nat1 (finFirst natZero))) (λ z. emptyElim0 (Path (Fin nat2) (cls_B_R09 (rep_B_R09 (some (some z)))) (some (some z))) z) y) i;
+  repCls = λ x. elim RawCand_R09 {0} (λ t. Path (SetTrunc RawCand_R09) (setInc (rep_B_R09 (cls_B_R09 t))) (setInc t)) (pathRefl (SetTrunc RawCand_R09) (setInc c09_a)) (pathRefl (SetTrunc RawCand_R09) (setInc c09_b)) (⟨j⟩ setInc (c09_e j))
+    (pathpOverProps (λ (i : 𝕀). Path (SetTrunc RawCand_R09) (setInc c09_a) (setInc (c09_e i))) (λ (i : 𝕀). setTruncIsSet RawCand_R09 (setInc c09_a) (setInc (c09_e i))) (pathRefl (SetTrunc RawCand_R09) (setInc c09_a)) (⟨j⟩ setInc (c09_e j))) x}
+
+marksA_R09 : Fin nat2 → RawSpec_R09
+marksA_R09 = λ s. elim Option {0} (Option Empty) (λ _. RawSpec_R09) s09_a (λ _. s09_b) s
+
+marksB_R09 : Fin nat2 → RawCand_R09
+marksB_R09 = λ s. elim Option {0} (Option Empty) (λ _. RawCand_R09) c09_a (λ _. c09_c) s
+
+-- the marking path of a witness, taken apart field by field, gives the marks pointwise over Fin 2
+marksPointwise_R09 : (w : Witness_R09) (s : Fin nat2) → Path (SetTrunc RawCand_R09) ((witnessEquivalence_R09 w).map (setInc (marksA_R09 s))) (setInc (marksB_R09 s))
+marksPointwise_R09 = λ w s. elim Option {0} (Option Empty) (λ t. Path (SetTrunc RawCand_R09) ((witnessEquivalence_R09 w).map (setInc (marksA_R09 t))) (setInc (marksB_R09 t)))
+  (⟨i⟩ (w.marking @ i).first)
+  (λ y. elim Option {0} Empty (λ z. Path (SetTrunc RawCand_R09) ((witnessEquivalence_R09 w).map (setInc (marksA_R09 (some z)))) (setInc (marksB_R09 (some z))))
+     (⟨i⟩ (w.marking @ i).last)
+     (λ z. emptyElim0 (Path (SetTrunc RawCand_R09) ((witnessEquivalence_R09 w).map (setInc (marksA_R09 (some (some z))))) (setInc (marksB_R09 (some (some z))))) z) y) s
+
+proof_N_R09 : N_R09
+proof_N_R09 = λ w. finFirstNotNext nat1 (finFirst natZero) ((markedEquivalenceCompatible RawSpec_R09 RawCand_R09 nat2 nat2 classData_A_R09 classData_B_R09 nat2 marksA_R09 marksB_R09 (witnessEquivalence_R09 w) (marksPointwise_R09 w)).dstToSrc (finFirst nat1) (finNext nat1 (finFirst natZero)) (pathRefl (Fin nat2) (finFirst nat1)))
+
+
+cls_A_R10 : RawSpec_R10 → Fin nat2
+cls_A_R10 = λ x. elim RawSpec_R10 {0} (λ _. Fin nat2) (finFirst nat1) (finNext nat1 (finFirst natZero)) x
+
+rep_A_R10 : Fin nat2 → RawSpec_R10
+rep_A_R10 = λ i. elim Option {0} (Option Empty) (λ _. RawSpec_R10) s10_a (λ _. s10_b) i
+
+classData_A_R10 : ClassData RawSpec_R10 nat2
+classData_A_R10 = record {
+  cls = cls_A_R10;
+  rep = rep_A_R10;
+  clsRep = λ i. elim Option {0} (Option Empty) (λ t. Path (Fin nat2) (cls_A_R10 (rep_A_R10 t)) t) (pathRefl (Fin nat2) (finFirst nat1)) (λ y. elim Option {0} Empty (λ z. Path (Fin nat2) (cls_A_R10 (rep_A_R10 (some z))) (some z)) (pathRefl (Fin nat2) (finNext nat1 (finFirst natZero))) (λ z. emptyElim0 (Path (Fin nat2) (cls_A_R10 (rep_A_R10 (some (some z)))) (some (some z))) z) y) i;
+  repCls = λ x. elim RawSpec_R10 {0} (λ t. Path (SetTrunc RawSpec_R10) (setInc (rep_A_R10 (cls_A_R10 t))) (setInc t)) (pathRefl (SetTrunc RawSpec_R10) (setInc s10_a)) (pathRefl (SetTrunc RawSpec_R10) (setInc s10_b)) x}
+
+cls_B_R10 : RawCand_R10 → Fin nat2
+cls_B_R10 = λ x. elim RawCand_R10 {0} (λ _. Fin nat2) (finFirst nat1) (finNext nat1 (finFirst natZero)) (finFirst nat1) (⟨i⟩ finFirst nat1) x
+
+rep_B_R10 : Fin nat2 → RawCand_R10
+rep_B_R10 = λ i. elim Option {0} (Option Empty) (λ _. RawCand_R10) c10_a (λ _. c10_b) i
+
+classData_B_R10 : ClassData RawCand_R10 nat2
+classData_B_R10 = record {
+  cls = cls_B_R10;
+  rep = rep_B_R10;
+  clsRep = λ i. elim Option {0} (Option Empty) (λ t. Path (Fin nat2) (cls_B_R10 (rep_B_R10 t)) t) (pathRefl (Fin nat2) (finFirst nat1)) (λ y. elim Option {0} Empty (λ z. Path (Fin nat2) (cls_B_R10 (rep_B_R10 (some z))) (some z)) (pathRefl (Fin nat2) (finNext nat1 (finFirst natZero))) (λ z. emptyElim0 (Path (Fin nat2) (cls_B_R10 (rep_B_R10 (some (some z)))) (some (some z))) z) y) i;
+  repCls = λ x. elim RawCand_R10 {0} (λ t. Path (SetTrunc RawCand_R10) (setInc (rep_B_R10 (cls_B_R10 t))) (setInc t)) (pathRefl (SetTrunc RawCand_R10) (setInc c10_a)) (pathRefl (SetTrunc RawCand_R10) (setInc c10_b)) (⟨j⟩ setInc (c10_e j))
+    (pathpOverProps (λ (i : 𝕀). Path (SetTrunc RawCand_R10) (setInc c10_a) (setInc (c10_e i))) (λ (i : 𝕀). setTruncIsSet RawCand_R10 (setInc c10_a) (setInc (c10_e i))) (pathRefl (SetTrunc RawCand_R10) (setInc c10_a)) (⟨j⟩ setInc (c10_e j))) x}
+
+marksA_R10 : Fin nat2 → RawSpec_R10
+marksA_R10 = λ s. elim Option {0} (Option Empty) (λ _. RawSpec_R10) s10_a (λ _. s10_b) s
+
+marksB_R10 : Fin nat2 → RawCand_R10
+marksB_R10 = λ s. elim Option {0} (Option Empty) (λ _. RawCand_R10) c10_c (λ _. c10_b) s
+
+compatible_R10 : MarkCompatible nat2 nat2 nat2 (λ s. cls_A_R10 (marksA_R10 s)) (λ s. cls_B_R10 (marksB_R10 s))
+compatible_R10 = markCompatibleFromEqual nat2 nat2 (λ s. cls_A_R10 (marksA_R10 s)) (λ s. cls_B_R10 (marksB_R10 s)) (λ s. elim Option {0} (Option Empty) (λ t. Path (Fin nat2) (cls_A_R10 (marksA_R10 t)) (cls_B_R10 (marksB_R10 t))) (pathRefl (Fin nat2) (finFirst nat1)) (λ y. elim Option {0} Empty (λ z. Path (Fin nat2) (cls_A_R10 (marksA_R10 (some z))) (cls_B_R10 (marksB_R10 (some z)))) (pathRefl (Fin nat2) (finNext nat1 (finFirst natZero))) (λ z. emptyElim0 (Path (Fin nat2) (cls_A_R10 (marksA_R10 (some (some z)))) (cls_B_R10 (marksB_R10 (some (some z))))) z) y) s)
+
+markedEquivalence_R10 : Sigma (Equivalence (SetTrunc RawSpec_R10) (SetTrunc RawCand_R10)) (λ e. (s : Fin nat2) → Path (SetTrunc RawCand_R10) (e.map (setInc (marksA_R10 s))) (setInc (marksB_R10 s)))
+markedEquivalence_R10 = finiteMarkedClassEquivalence RawSpec_R10 RawCand_R10 nat2 classData_A_R10 classData_B_R10 nat2 marksA_R10 marksB_R10 compatible_R10
+
+proof_P_R10 : P_R10
+proof_P_R10 = record {
+  map = markedEquivalence_R10.fst.map;
+  equiv = markedEquivalence_R10.fst.isEquivalence;
+  marking = ⟨i⟩ record {first = markedEquivalence_R10.snd (finFirst nat1) @ i; last = markedEquivalence_R10.snd (finNext nat1 (finFirst natZero)) @ i}}
+
+-- R21: set truncations of a one-point torus-like cell complex and a bouquet, both one class
+
+cls_A_R21 : RawSpec_R21 → Fin nat1
+cls_A_R21 = λ x. elim RawSpec_R21 {0} (λ _. Fin nat1) (finFirst natZero) (⟨i⟩ finFirst natZero) (⟨i⟩ finFirst natZero) (⟨i j⟩ finFirst natZero) x
+
+repCls_A_R21 : (x : RawSpec_R21) → Path (SetTrunc RawSpec_R21) (setInc s21_p) (setInc x)
+repCls_A_R21 = λ x.
+  let M : RawSpec_R21 → Type 0 = λ t. Path (SetTrunc RawSpec_R21) (setInc s21_p) (setInc t) in
+  let ma : PathP (i. M (s21_a i)) (pathRefl (SetTrunc RawSpec_R21) (setInc s21_p)) (pathRefl (SetTrunc RawSpec_R21) (setInc s21_p))
+         = pathpOverProps (λ (i : 𝕀). M (s21_a i)) (λ (i : 𝕀). setTruncIsSet RawSpec_R21 (setInc s21_p) (setInc (s21_a i))) (pathRefl (SetTrunc RawSpec_R21) (setInc s21_p)) (pathRefl (SetTrunc RawSpec_R21) (setInc s21_p)) in
+  let mb : PathP (i. M (s21_b i)) (pathRefl (SetTrunc RawSpec_R21) (setInc s21_p)) (pathRefl (SetTrunc RawSpec_R21) (setInc s21_p))
+         = pathpOverProps (λ (i : 𝕀). M (s21_b i)) (λ (i : 𝕀). setTruncIsSet RawSpec_R21 (setInc s21_p) (setInc (s21_b i))) (pathRefl (SetTrunc RawSpec_R21) (setInc s21_p)) (pathRefl (SetTrunc RawSpec_R21) (setInc s21_p)) in
+  elim RawSpec_R21 {0} M (pathRefl (SetTrunc RawSpec_R21) (setInc s21_p)) ma mb
+    (⟨i j⟩ hcom 0 1 (M (s21_q i j))
+       [i = 0 ↦ k. setTruncIsSet RawSpec_R21 (setInc s21_p) (setInc (s21_q 0 j)) (coe 0 j (l. M (s21_q 0 l)) (coe 0 0 (l. M (s21_q l 0)) (pathRefl (SetTrunc RawSpec_R21) (setInc s21_p)))) (mb @ j) @ k
+       | i = 1 ↦ k. setTruncIsSet RawSpec_R21 (setInc s21_p) (setInc (s21_q 1 j)) (coe 0 j (l. M (s21_q 1 l)) (coe 0 1 (l. M (s21_q l 0)) (pathRefl (SetTrunc RawSpec_R21) (setInc s21_p)))) (mb @ j) @ k
+       | j = 0 ↦ k. setTruncIsSet RawSpec_R21 (setInc s21_p) (setInc (s21_q i 0)) (coe 0 0 (l. M (s21_q i l)) (coe 0 i (l. M (s21_q l 0)) (pathRefl (SetTrunc RawSpec_R21) (setInc s21_p)))) (ma @ i) @ k
+       | j = 1 ↦ k. setTruncIsSet RawSpec_R21 (setInc s21_p) (setInc (s21_q i 1)) (coe 0 1 (l. M (s21_q i l)) (coe 0 i (l. M (s21_q l 0)) (pathRefl (SetTrunc RawSpec_R21) (setInc s21_p)))) (ma @ i) @ k]
+       (coe 0 j (l. M (s21_q i l)) (coe 0 i (l. M (s21_q l 0)) (pathRefl (SetTrunc RawSpec_R21) (setInc s21_p))))) x
+
+classData_A_R21 : ClassData RawSpec_R21 nat1
+classData_A_R21 = record {cls = cls_A_R21; rep = λ i. s21_p; clsRep = λ i. finOneIsProp (finFirst natZero) i; repCls = repCls_A_R21}
+
+cls_B_R21 : RawCand_R21 → Fin nat1
+cls_B_R21 = λ x. elim RawCand_R21 {0} (λ _. Fin nat1) (finFirst natZero) (⟨i⟩ finFirst natZero) (⟨i⟩ finFirst natZero) x
+
+classData_B_R21 : ClassData RawCand_R21 nat1
+classData_B_R21 = record {
+  cls = cls_B_R21;
+  rep = λ i. c21_p;
+  clsRep = λ i. finOneIsProp (finFirst natZero) i;
+  repCls = λ x. elim RawCand_R21 {0} (λ t. Path (SetTrunc RawCand_R21) (setInc c21_p) (setInc t)) (pathRefl (SetTrunc RawCand_R21) (setInc c21_p))
+    (pathpOverProps (λ (i : 𝕀). Path (SetTrunc RawCand_R21) (setInc c21_p) (setInc (c21_a i))) (λ (i : 𝕀). setTruncIsSet RawCand_R21 (setInc c21_p) (setInc (c21_a i))) (pathRefl (SetTrunc RawCand_R21) (setInc c21_p)) (pathRefl (SetTrunc RawCand_R21) (setInc c21_p)))
+    (pathpOverProps (λ (i : 𝕀). Path (SetTrunc RawCand_R21) (setInc c21_p) (setInc (c21_b i))) (λ (i : 𝕀). setTruncIsSet RawCand_R21 (setInc c21_p) (setInc (c21_b i))) (pathRefl (SetTrunc RawCand_R21) (setInc c21_p)) (pathRefl (SetTrunc RawCand_R21) (setInc c21_p))) x}
+
+markCompatibleEmpty_R21 : MarkCompatible natZero nat1 nat1 (λ s. cls_A_R21 (emptyElim0 RawSpec_R21 s)) (λ s. cls_B_R21 (emptyElim0 RawCand_R21 s))
+markCompatibleEmpty_R21 = record {srcToDst = λ s t p. emptyElim0 (Path (Fin nat1) (cls_B_R21 (emptyElim0 RawCand_R21 s)) (cls_B_R21 (emptyElim0 RawCand_R21 t))) s; dstToSrc = λ s t p. emptyElim0 (Path (Fin nat1) (cls_A_R21 (emptyElim0 RawSpec_R21 s)) (cls_A_R21 (emptyElim0 RawSpec_R21 t))) s}
+
+equivalence_R21 : Equivalence (SetTrunc RawSpec_R21) (SetTrunc RawCand_R21)
+equivalence_R21 = (finiteMarkedClassEquivalence RawSpec_R21 RawCand_R21 nat1 classData_A_R21 classData_B_R21 natZero (λ s. emptyElim0 RawSpec_R21 s) (λ s. emptyElim0 RawCand_R21 s) markCompatibleEmpty_R21).fst
+
+proof_P_R21 : P_R21
+proof_P_R21 = record {
+  map = equivalence_R21.map;
+  equiv = equivalence_R21.isEquivalence;
+  marking = pathRefl (MarksEmpty TypeB_R21) unit}
