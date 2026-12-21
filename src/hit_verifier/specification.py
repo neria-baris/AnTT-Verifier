@@ -74,8 +74,12 @@ def load_specification(source: bytes) -> Specification:
         raw: object = json.loads(
             text, object_pairs_hook=_unique_object, parse_constant=_reject_constant
         )
+    except (UnicodeDecodeError, ValueError, RecursionError) as error:
+        raise Failure("INVALID_SYNTAX", "spec", "invalid_json_or_schema") from error
+    try:
         data = _SpecificationInput.model_validate(raw)
-    except (UnicodeDecodeError, ValueError, ValidationError, RecursionError) as error:
+    except ValidationError as error:
+        # Only a genuine schema violation is malformed input; any other fault stays internal.
         raise Failure("INVALID_SYNTAX", "spec", "invalid_json_or_schema") from error
     if data.v != 1 or data.mode == "initiality" or data.tag == "groupoid":
         raise Failure("UNSUPPORTED", "spec", "version_mode_or_tag")

@@ -1,0 +1,515 @@
+-- Independent hand-written formal statements P_Rxx / N_Rxx for reference cases R01-R14, R20, R21.
+-- Status: independent draft, awaiting review. Statements only: no proofs, no holes, no axioms.
+-- Checked after formal/foundation.core.antt and formal/reflections.core.antt as one ordered unit.
+-- Conventions (see formal-statements-review.md):
+--   * Square constructor coordinates (u v): u = 0 is the LEFT side, u = 1 the RIGHT side, v = 0 the BOTTOM, v = 1 the TOP,
+--     so the spec tuple (left,right,bottom,top) = (l,r,b,t) is  [u = 0 ↦ l v | u = 1 ↦ r v | v = 0 ↦ b u | v = 1 ↦ t u].
+--   * Marked record Marks_Rxx X = M_J(X): fields ordered by dimension then public name.
+--   * Target:  P = Σ (f : A → B). Σ (q : IsEquiv f). Path (M_J(B)) (M(f) a) b   (named record Witness_Rxx),  N = P → Empty.
+--   * Reflected carriers wrap the raw data type in PropTrunc / SetTrunc and marks are included pointwise by propInc / setInc.
+--   * Empty J: M_J(X) = Unit (shared MarksEmpty / PostEmpty).
+
+MarksEmpty : Type 0 → Type 0
+MarksEmpty = λ X. Unit
+
+PostEmpty : (X : Type 0) (Y : Type 0) (f : X → Y) → MarksEmpty X → MarksEmpty Y
+PostEmpty = λ X Y f m. unit
+
+-- ====================================================================================================
+-- R01  raw / raw, marks x=p, u=a.  Expected VERIFIED  ->  P
+-- ====================================================================================================
+data RawSpec_R01 : Type 0 where
+  s01_p : RawSpec_R01
+  s01_a : (i : 𝕀) → RawSpec_R01 [i = 0 ↦ s01_p | i = 1 ↦ s01_p]
+
+data RawCand_R01 : Type 0 where
+  c01_z : RawCand_R01
+  c01_loop : (i : 𝕀) → RawCand_R01 [i = 0 ↦ c01_z | i = 1 ↦ c01_z]
+
+TypeA_R01 : Type 0
+TypeA_R01 = RawSpec_R01
+
+TypeB_R01 : Type 0
+TypeB_R01 = RawCand_R01
+
+record Marks_R01 (X : Type 0) : Type 0 where
+  x : X
+  u : Path X x x
+
+MarkA_R01 : Marks_R01 TypeA_R01
+MarkA_R01 = record {x = s01_p; u = ⟨i⟩ s01_a i}
+
+MarkB_R01 : Marks_R01 TypeB_R01
+MarkB_R01 = record {x = c01_z; u = ⟨i⟩ c01_loop i}
+
+Post_R01 : (X : Type 0) (Y : Type 0) (f : X → Y) → Marks_R01 X → Marks_R01 Y
+Post_R01 = λ X Y f m. record {x = f m.x; u = ⟨i⟩ f (m.u @ i)}
+
+record Witness_R01 : Type 0 where
+  map : TypeA_R01 → TypeB_R01
+  equiv : IsEquiv TypeA_R01 TypeB_R01 map
+  marking : Path (Marks_R01 TypeB_R01) (Post_R01 TypeA_R01 TypeB_R01 map MarkA_R01) MarkB_R01
+
+P_R01 : Type 0
+P_R01 = Witness_R01
+
+-- ====================================================================================================
+-- R02  raw / raw (torus), marks x=p, u=a, v=b, face=q with q=(b,b,a,a).  Candidate: z; s,t; f=(t,t,s,s), u=s, v=t.
+-- Expected VERIFIED  ->  P
+-- ====================================================================================================
+data RawSpec_R02 : Type 0 where
+  s02_p : RawSpec_R02
+  s02_a : (i : 𝕀) → RawSpec_R02 [i = 0 ↦ s02_p | i = 1 ↦ s02_p]
+  s02_b : (i : 𝕀) → RawSpec_R02 [i = 0 ↦ s02_p | i = 1 ↦ s02_p]
+  s02_q : (u : 𝕀) (v : 𝕀) → RawSpec_R02 [u = 0 ↦ s02_b v | u = 1 ↦ s02_b v | v = 0 ↦ s02_a u | v = 1 ↦ s02_a u]
+
+data RawCand_R02 : Type 0 where
+  c02_z : RawCand_R02
+  c02_s : (i : 𝕀) → RawCand_R02 [i = 0 ↦ c02_z | i = 1 ↦ c02_z]
+  c02_t : (i : 𝕀) → RawCand_R02 [i = 0 ↦ c02_z | i = 1 ↦ c02_z]
+  c02_f : (u : 𝕀) (v : 𝕀) → RawCand_R02 [u = 0 ↦ c02_t v | u = 1 ↦ c02_t v | v = 0 ↦ c02_s u | v = 1 ↦ c02_s u]
+
+TypeA_R02 : Type 0
+TypeA_R02 = RawSpec_R02
+
+TypeB_R02 : Type 0
+TypeB_R02 = RawCand_R02
+
+record Marks_R02 (X : Type 0) : Type 0 where
+  x : X
+  u : Path X x x
+  v : Path X x x
+  face : Ext (i j. X) [i = 0 ↦ v @ j | i = 1 ↦ v @ j | j = 0 ↦ u @ i | j = 1 ↦ u @ i]
+
+MarkA_R02 : Marks_R02 TypeA_R02
+MarkA_R02 = record {x = s02_p; u = ⟨i⟩ s02_a i; v = ⟨i⟩ s02_b i; face = ⟨i j⟩ s02_q i j}
+
+MarkB_R02 : Marks_R02 TypeB_R02
+MarkB_R02 = record {x = c02_z; u = ⟨i⟩ c02_s i; v = ⟨i⟩ c02_t i; face = ⟨i j⟩ c02_f i j}
+
+Post_R02 : (X : Type 0) (Y : Type 0) (f : X → Y) → Marks_R02 X → Marks_R02 Y
+Post_R02 = λ X Y f m. record {x = f m.x; u = ⟨i⟩ f (m.u @ i); v = ⟨i⟩ f (m.v @ i); face = ⟨i j⟩ f (m.face @ i j)}
+
+record Witness_R02 : Type 0 where
+  map : TypeA_R02 → TypeB_R02
+  equiv : IsEquiv TypeA_R02 TypeB_R02 map
+  marking : Path (Marks_R02 TypeB_R02) (Post_R02 TypeA_R02 TypeB_R02 map MarkA_R02) MarkB_R02
+
+P_R02 : Type 0
+P_R02 = Witness_R02
+
+-- ====================================================================================================
+-- R03  raw torus (face q private, NOT in J) / raw bouquet, marks x=p, u=a, v=b.  Expected REFUTED  ->  N
+-- ====================================================================================================
+data RawSpec_R03 : Type 0 where
+  s03_p : RawSpec_R03
+  s03_a : (i : 𝕀) → RawSpec_R03 [i = 0 ↦ s03_p | i = 1 ↦ s03_p]
+  s03_b : (i : 𝕀) → RawSpec_R03 [i = 0 ↦ s03_p | i = 1 ↦ s03_p]
+  s03_q : (u : 𝕀) (v : 𝕀) → RawSpec_R03 [u = 0 ↦ s03_b v | u = 1 ↦ s03_b v | v = 0 ↦ s03_a u | v = 1 ↦ s03_a u]
+
+data RawCand_R03 : Type 0 where
+  c03_p : RawCand_R03
+  c03_a : (i : 𝕀) → RawCand_R03 [i = 0 ↦ c03_p | i = 1 ↦ c03_p]
+  c03_b : (i : 𝕀) → RawCand_R03 [i = 0 ↦ c03_p | i = 1 ↦ c03_p]
+
+TypeA_R03 : Type 0
+TypeA_R03 = RawSpec_R03
+
+TypeB_R03 : Type 0
+TypeB_R03 = RawCand_R03
+
+record Marks_R03 (X : Type 0) : Type 0 where
+  x : X
+  u : Path X x x
+  v : Path X x x
+
+MarkA_R03 : Marks_R03 TypeA_R03
+MarkA_R03 = record {x = s03_p; u = ⟨i⟩ s03_a i; v = ⟨i⟩ s03_b i}
+
+MarkB_R03 : Marks_R03 TypeB_R03
+MarkB_R03 = record {x = c03_p; u = ⟨i⟩ c03_a i; v = ⟨i⟩ c03_b i}
+
+Post_R03 : (X : Type 0) (Y : Type 0) (f : X → Y) → Marks_R03 X → Marks_R03 Y
+Post_R03 = λ X Y f m. record {x = f m.x; u = ⟨i⟩ f (m.u @ i); v = ⟨i⟩ f (m.v @ i)}
+
+record Witness_R03 : Type 0 where
+  map : TypeA_R03 → TypeB_R03
+  equiv : IsEquiv TypeA_R03 TypeB_R03 map
+  marking : Path (Marks_R03 TypeB_R03) (Post_R03 TypeA_R03 TypeB_R03 map MarkA_R03) MarkB_R03
+
+N_R03 : Type 0
+N_R03 = Witness_R03 → Empty
+
+-- ====================================================================================================
+-- R04  raw circle / raw sphere (one point, one square with four constant sides), J empty.  Expected REFUTED -> N
+-- ====================================================================================================
+data RawSpec_R04 : Type 0 where
+  s04_p : RawSpec_R04
+  s04_a : (i : 𝕀) → RawSpec_R04 [i = 0 ↦ s04_p | i = 1 ↦ s04_p]
+
+data RawCand_R04 : Type 0 where
+  c04_p : RawCand_R04
+  c04_q : (u : 𝕀) (v : 𝕀) → RawCand_R04 [u = 0 ↦ c04_p | u = 1 ↦ c04_p | v = 0 ↦ c04_p | v = 1 ↦ c04_p]
+
+TypeA_R04 : Type 0
+TypeA_R04 = RawSpec_R04
+
+TypeB_R04 : Type 0
+TypeB_R04 = RawCand_R04
+
+record Witness_R04 : Type 0 where
+  map : TypeA_R04 → TypeB_R04
+  equiv : IsEquiv TypeA_R04 TypeB_R04 map
+  marking : Path (MarksEmpty TypeB_R04) (PostEmpty TypeA_R04 TypeB_R04 map unit) unit
+
+N_R04 : Type 0
+N_R04 = Witness_R04 → Empty
+
+-- ====================================================================================================
+-- R05  raw circle / set-truncated circle, J empty.  Expected REFUTED -> N
+-- ====================================================================================================
+data RawSpec_R05 : Type 0 where
+  s05_p : RawSpec_R05
+  s05_a : (i : 𝕀) → RawSpec_R05 [i = 0 ↦ s05_p | i = 1 ↦ s05_p]
+
+data RawCand_R05 : Type 0 where
+  c05_p : RawCand_R05
+  c05_a : (i : 𝕀) → RawCand_R05 [i = 0 ↦ c05_p | i = 1 ↦ c05_p]
+
+TypeA_R05 : Type 0
+TypeA_R05 = RawSpec_R05
+
+TypeB_R05 : Type 0
+TypeB_R05 = SetTrunc RawCand_R05
+
+record Witness_R05 : Type 0 where
+  map : TypeA_R05 → TypeB_R05
+  equiv : IsEquiv TypeA_R05 TypeB_R05 map
+  marking : Path (MarksEmpty TypeB_R05) (PostEmpty TypeA_R05 TypeB_R05 map unit) unit
+
+N_R05 : Type 0
+N_R05 = Witness_R05 → Empty
+
+-- ====================================================================================================
+-- R06  set-truncated two points / prop-truncated two points, J empty.  Expected REFUTED -> N
+-- ====================================================================================================
+data RawSpec_R06 : Type 0 where
+  s06_a : RawSpec_R06
+  s06_b : RawSpec_R06
+
+data RawCand_R06 : Type 0 where
+  c06_a : RawCand_R06
+  c06_b : RawCand_R06
+
+TypeA_R06 : Type 0
+TypeA_R06 = SetTrunc RawSpec_R06
+
+TypeB_R06 : Type 0
+TypeB_R06 = PropTrunc RawCand_R06
+
+record Witness_R06 : Type 0 where
+  map : TypeA_R06 → TypeB_R06
+  equiv : IsEquiv TypeA_R06 TypeB_R06 map
+  marking : Path (MarksEmpty TypeB_R06) (PostEmpty TypeA_R06 TypeB_R06 map unit) unit
+
+N_R06 : Type 0
+N_R06 = Witness_R06 → Empty
+
+-- ====================================================================================================
+-- R07  set(a,b,e:a->b) / set(a,b,e:a->b,f:a->b), J empty.  Expected VERIFIED -> P
+-- ====================================================================================================
+data RawSpec_R07 : Type 0 where
+  s07_a : RawSpec_R07
+  s07_b : RawSpec_R07
+  s07_e : (i : 𝕀) → RawSpec_R07 [i = 0 ↦ s07_a | i = 1 ↦ s07_b]
+
+data RawCand_R07 : Type 0 where
+  c07_a : RawCand_R07
+  c07_b : RawCand_R07
+  c07_e : (i : 𝕀) → RawCand_R07 [i = 0 ↦ c07_a | i = 1 ↦ c07_b]
+  c07_f : (i : 𝕀) → RawCand_R07 [i = 0 ↦ c07_a | i = 1 ↦ c07_b]
+
+TypeA_R07 : Type 0
+TypeA_R07 = SetTrunc RawSpec_R07
+
+TypeB_R07 : Type 0
+TypeB_R07 = SetTrunc RawCand_R07
+
+record Witness_R07 : Type 0 where
+  map : TypeA_R07 → TypeB_R07
+  equiv : IsEquiv TypeA_R07 TypeB_R07 map
+  marking : Path (MarksEmpty TypeB_R07) (PostEmpty TypeA_R07 TypeB_R07 map unit) unit
+
+P_R07 : Type 0
+P_R07 = Witness_R07
+
+-- ====================================================================================================
+-- R08  set(a,b,e:a->b) / set(a,b), J empty.  Expected REFUTED -> N
+-- ====================================================================================================
+data RawSpec_R08 : Type 0 where
+  s08_a : RawSpec_R08
+  s08_b : RawSpec_R08
+  s08_e : (i : 𝕀) → RawSpec_R08 [i = 0 ↦ s08_a | i = 1 ↦ s08_b]
+
+data RawCand_R08 : Type 0 where
+  c08_a : RawCand_R08
+  c08_b : RawCand_R08
+
+TypeA_R08 : Type 0
+TypeA_R08 = SetTrunc RawSpec_R08
+
+TypeB_R08 : Type 0
+TypeB_R08 = SetTrunc RawCand_R08
+
+record Witness_R08 : Type 0 where
+  map : TypeA_R08 → TypeB_R08
+  equiv : IsEquiv TypeA_R08 TypeB_R08 map
+  marking : Path (MarksEmpty TypeB_R08) (PostEmpty TypeA_R08 TypeB_R08 map unit) unit
+
+N_R08 : Type 0
+N_R08 = Witness_R08 → Empty
+
+-- ====================================================================================================
+-- R09 / R10  set(a,b), marks first=a, last=b  /  set(a,b,c,e:a->c) with
+--   R09: first=a, last=c  (REFUTED -> N)       R10: first=c, last=b  (VERIFIED -> P)
+-- Fields ordered by public name: first, last.  Marks go through setInc.
+-- ====================================================================================================
+data RawSpec_R09 : Type 0 where
+  s09_a : RawSpec_R09
+  s09_b : RawSpec_R09
+
+data RawCand_R09 : Type 0 where
+  c09_a : RawCand_R09
+  c09_b : RawCand_R09
+  c09_c : RawCand_R09
+  c09_e : (i : 𝕀) → RawCand_R09 [i = 0 ↦ c09_a | i = 1 ↦ c09_c]
+
+TypeA_R09 : Type 0
+TypeA_R09 = SetTrunc RawSpec_R09
+
+TypeB_R09 : Type 0
+TypeB_R09 = SetTrunc RawCand_R09
+
+record Marks_R09 (X : Type 0) : Type 0 where
+  first : X
+  last : X
+
+MarkA_R09 : Marks_R09 TypeA_R09
+MarkA_R09 = record {first = setInc s09_a; last = setInc s09_b}
+
+MarkB_R09 : Marks_R09 TypeB_R09
+MarkB_R09 = record {first = setInc c09_a; last = setInc c09_c}
+
+Post_R09 : (X : Type 0) (Y : Type 0) (f : X → Y) → Marks_R09 X → Marks_R09 Y
+Post_R09 = λ X Y f m. record {first = f m.first; last = f m.last}
+
+record Witness_R09 : Type 0 where
+  map : TypeA_R09 → TypeB_R09
+  equiv : IsEquiv TypeA_R09 TypeB_R09 map
+  marking : Path (Marks_R09 TypeB_R09) (Post_R09 TypeA_R09 TypeB_R09 map MarkA_R09) MarkB_R09
+
+N_R09 : Type 0
+N_R09 = Witness_R09 → Empty
+
+data RawSpec_R10 : Type 0 where
+  s10_a : RawSpec_R10
+  s10_b : RawSpec_R10
+
+data RawCand_R10 : Type 0 where
+  c10_a : RawCand_R10
+  c10_b : RawCand_R10
+  c10_c : RawCand_R10
+  c10_e : (i : 𝕀) → RawCand_R10 [i = 0 ↦ c10_a | i = 1 ↦ c10_c]
+
+TypeA_R10 : Type 0
+TypeA_R10 = SetTrunc RawSpec_R10
+
+TypeB_R10 : Type 0
+TypeB_R10 = SetTrunc RawCand_R10
+
+record Marks_R10 (X : Type 0) : Type 0 where
+  first : X
+  last : X
+
+MarkA_R10 : Marks_R10 TypeA_R10
+MarkA_R10 = record {first = setInc s10_a; last = setInc s10_b}
+
+MarkB_R10 : Marks_R10 TypeB_R10
+MarkB_R10 = record {first = setInc c10_c; last = setInc c10_b}
+
+Post_R10 : (X : Type 0) (Y : Type 0) (f : X → Y) → Marks_R10 X → Marks_R10 Y
+Post_R10 = λ X Y f m. record {first = f m.first; last = f m.last}
+
+record Witness_R10 : Type 0 where
+  map : TypeA_R10 → TypeB_R10
+  equiv : IsEquiv TypeA_R10 TypeB_R10 map
+  marking : Path (Marks_R10 TypeB_R10) (Post_R10 TypeA_R10 TypeB_R10 map MarkA_R10) MarkB_R10
+
+P_R10 : Type 0
+P_R10 = Witness_R10
+
+-- ====================================================================================================
+-- R11  raw point / set-truncated point, J empty.  Expected VERIFIED -> P
+-- ====================================================================================================
+data RawSpec_R11 : Type 0 where
+  s11_p : RawSpec_R11
+
+data RawCand_R11 : Type 0 where
+  c11_p : RawCand_R11
+
+TypeA_R11 : Type 0
+TypeA_R11 = RawSpec_R11
+
+TypeB_R11 : Type 0
+TypeB_R11 = SetTrunc RawCand_R11
+
+record Witness_R11 : Type 0 where
+  map : TypeA_R11 → TypeB_R11
+  equiv : IsEquiv TypeA_R11 TypeB_R11 map
+  marking : Path (MarksEmpty TypeB_R11) (PostEmpty TypeA_R11 TypeB_R11 map unit) unit
+
+P_R11 : Type 0
+P_R11 = Witness_R11
+
+-- ====================================================================================================
+-- R12  raw torus (q=(b,b,a,a)) / raw bouquet (p,a,b), J empty.  Expected UNKNOWN -> both P and N (statements only)
+-- ====================================================================================================
+data RawSpec_R12 : Type 0 where
+  s12_p : RawSpec_R12
+  s12_a : (i : 𝕀) → RawSpec_R12 [i = 0 ↦ s12_p | i = 1 ↦ s12_p]
+  s12_b : (i : 𝕀) → RawSpec_R12 [i = 0 ↦ s12_p | i = 1 ↦ s12_p]
+  s12_q : (u : 𝕀) (v : 𝕀) → RawSpec_R12 [u = 0 ↦ s12_b v | u = 1 ↦ s12_b v | v = 0 ↦ s12_a u | v = 1 ↦ s12_a u]
+
+data RawCand_R12 : Type 0 where
+  c12_p : RawCand_R12
+  c12_a : (i : 𝕀) → RawCand_R12 [i = 0 ↦ c12_p | i = 1 ↦ c12_p]
+  c12_b : (i : 𝕀) → RawCand_R12 [i = 0 ↦ c12_p | i = 1 ↦ c12_p]
+
+TypeA_R12 : Type 0
+TypeA_R12 = RawSpec_R12
+
+TypeB_R12 : Type 0
+TypeB_R12 = RawCand_R12
+
+record Witness_R12 : Type 0 where
+  map : TypeA_R12 → TypeB_R12
+  equiv : IsEquiv TypeA_R12 TypeB_R12 map
+  marking : Path (MarksEmpty TypeB_R12) (PostEmpty TypeA_R12 TypeB_R12 map unit) unit
+
+P_R12 : Type 0
+P_R12 = Witness_R12
+
+N_R12 : Type 0
+N_R12 = Witness_R12 → Empty
+
+-- ====================================================================================================
+-- R13  raw point / raw interval (a,b,e:a->b), J empty.  Expected UNKNOWN -> both P and N (statements only)
+-- ====================================================================================================
+data RawSpec_R13 : Type 0 where
+  s13_p : RawSpec_R13
+
+data RawCand_R13 : Type 0 where
+  c13_a : RawCand_R13
+  c13_b : RawCand_R13
+  c13_e : (i : 𝕀) → RawCand_R13 [i = 0 ↦ c13_a | i = 1 ↦ c13_b]
+
+TypeA_R13 : Type 0
+TypeA_R13 = RawSpec_R13
+
+TypeB_R13 : Type 0
+TypeB_R13 = RawCand_R13
+
+record Witness_R13 : Type 0 where
+  map : TypeA_R13 → TypeB_R13
+  equiv : IsEquiv TypeA_R13 TypeB_R13 map
+  marking : Path (MarksEmpty TypeB_R13) (PostEmpty TypeA_R13 TypeB_R13 map unit) unit
+
+P_R13 : Type 0
+P_R13 = Witness_R13
+
+N_R13 : Type 0
+N_R13 = Witness_R13 → Empty
+
+-- ====================================================================================================
+-- R14  raw sphere (p, one constant square q) / raw point with two constant squares q, r, J empty.
+-- Expected UNKNOWN -> both P and N (statements only)
+-- ====================================================================================================
+data RawSpec_R14 : Type 0 where
+  s14_p : RawSpec_R14
+  s14_q : (u : 𝕀) (v : 𝕀) → RawSpec_R14 [u = 0 ↦ s14_p | u = 1 ↦ s14_p | v = 0 ↦ s14_p | v = 1 ↦ s14_p]
+
+data RawCand_R14 : Type 0 where
+  c14_p : RawCand_R14
+  c14_q : (u : 𝕀) (v : 𝕀) → RawCand_R14 [u = 0 ↦ c14_p | u = 1 ↦ c14_p | v = 0 ↦ c14_p | v = 1 ↦ c14_p]
+  c14_r : (u : 𝕀) (v : 𝕀) → RawCand_R14 [u = 0 ↦ c14_p | u = 1 ↦ c14_p | v = 0 ↦ c14_p | v = 1 ↦ c14_p]
+
+TypeA_R14 : Type 0
+TypeA_R14 = RawSpec_R14
+
+TypeB_R14 : Type 0
+TypeB_R14 = RawCand_R14
+
+record Witness_R14 : Type 0 where
+  map : TypeA_R14 → TypeB_R14
+  equiv : IsEquiv TypeA_R14 TypeB_R14 map
+  marking : Path (MarksEmpty TypeB_R14) (PostEmpty TypeA_R14 TypeB_R14 map unit) unit
+
+P_R14 : Type 0
+P_R14 = Witness_R14
+
+N_R14 : Type 0
+N_R14 = Witness_R14 → Empty
+
+-- ====================================================================================================
+-- R20  prop(a,b) / prop(a,b,e:a->b), J empty.  Expected VERIFIED -> P
+-- ====================================================================================================
+data RawSpec_R20 : Type 0 where
+  s20_a : RawSpec_R20
+  s20_b : RawSpec_R20
+
+data RawCand_R20 : Type 0 where
+  c20_a : RawCand_R20
+  c20_b : RawCand_R20
+  c20_e : (i : 𝕀) → RawCand_R20 [i = 0 ↦ c20_a | i = 1 ↦ c20_b]
+
+TypeA_R20 : Type 0
+TypeA_R20 = PropTrunc RawSpec_R20
+
+TypeB_R20 : Type 0
+TypeB_R20 = PropTrunc RawCand_R20
+
+record Witness_R20 : Type 0 where
+  map : TypeA_R20 → TypeB_R20
+  equiv : IsEquiv TypeA_R20 TypeB_R20 map
+  marking : Path (MarksEmpty TypeB_R20) (PostEmpty TypeA_R20 TypeB_R20 map unit) unit
+
+P_R20 : Type 0
+P_R20 = Witness_R20
+
+-- ====================================================================================================
+-- R21  set-truncated torus (q=(b,b,a,a)) / set-truncated bouquet (p,a,b), J empty.  Expected VERIFIED -> P
+-- ====================================================================================================
+data RawSpec_R21 : Type 0 where
+  s21_p : RawSpec_R21
+  s21_a : (i : 𝕀) → RawSpec_R21 [i = 0 ↦ s21_p | i = 1 ↦ s21_p]
+  s21_b : (i : 𝕀) → RawSpec_R21 [i = 0 ↦ s21_p | i = 1 ↦ s21_p]
+  s21_q : (u : 𝕀) (v : 𝕀) → RawSpec_R21 [u = 0 ↦ s21_b v | u = 1 ↦ s21_b v | v = 0 ↦ s21_a u | v = 1 ↦ s21_a u]
+
+data RawCand_R21 : Type 0 where
+  c21_p : RawCand_R21
+  c21_a : (i : 𝕀) → RawCand_R21 [i = 0 ↦ c21_p | i = 1 ↦ c21_p]
+  c21_b : (i : 𝕀) → RawCand_R21 [i = 0 ↦ c21_p | i = 1 ↦ c21_p]
+
+TypeA_R21 : Type 0
+TypeA_R21 = SetTrunc RawSpec_R21
+
+TypeB_R21 : Type 0
+TypeB_R21 = SetTrunc RawCand_R21
+
+record Witness_R21 : Type 0 where
+  map : TypeA_R21 → TypeB_R21
+  equiv : IsEquiv TypeA_R21 TypeB_R21 map
+  marking : Path (MarksEmpty TypeB_R21) (PostEmpty TypeA_R21 TypeB_R21 map unit) unit
+
+P_R21 : Type 0
+P_R21 = Witness_R21

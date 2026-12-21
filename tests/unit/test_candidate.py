@@ -3,7 +3,7 @@
 # tests.unit.test_candidate.test_bad_input(source: bytes) -> None | B2 (reserved word), B4 (trailing semicolon), B6 (33 letters), B7 (hash comment), non-ASCII byte.
 # tests.unit.test_candidate.test_future_version_name_and_invalid_internal_records() -> None | Undocumented
 # tests.unit.test_candidate.test_whole_word_tokens(source: bytes) -> None | B2: maximal tokens, reserved words are whole words only.
-# tests.unit.test_candidate.test_canonical_expansion_limit() -> None | Partial B9 (standalone render step only; the verify step is open until V2).
+# tests.unit.test_candidate.test_canonical_expansion_limit() -> None | B9, standalone render step: 64013 bytes parse, canonical output exceeds 65536.
 # tests.unit.test_candidate._invalid_syntax(source: bytes) -> None | Undocumented
 # tests.unit.test_candidate._records(source: bytes) -> list[tuple[str, str, tuple[str, ...], int]] | Undocumented
 # tests.unit.test_candidate.test_b1_each_production_alone_and_combined_against_hand_tokenized_offsets() -> None | B1: every production alone and all combined; kinds, byte offsets, argument order.
@@ -17,13 +17,19 @@
 # tests.unit.test_candidate.test_b7_nothing_may_follow_or_escape_the_declaration_list(tail: bytes) -> None | B7: appended axiom, import, comment, quote, path, bidi mark or second document.
 # tests.unit.test_candidate._declarations(draw: st.DrawFn) -> Declaration | Undocumented
 # tests.unit.test_candidate.test_b8_render_then_reparse_keeps_records_ignoring_offsets(tag: str, declarations: list[Declaration]) -> None | B8: 500 generated syntax trees survive render and reparse (offsets ignored).
+# tests.unit.test_candidate._no_runtime(profile: Profile) -> None | Frontend-only substitute for runtime authentication (cannot issue evidence).
+# tests.unit.test_candidate.test_b9_bind_boundary_counts_before_duplicate_resolution_with_frontend_runtime(monkeypatch: pytest.MonkeyPatch) -> None | B9, parse and bind part: 64013 bytes admitted; bind gives UNSUPPORTED before duplicates.
+# tests.unit.test_candidate.test_b10_future_header_version_versus_private_v2_versus_private_v1() -> None | B10: header v2 is UNSUPPORTED, private name v2 is legal, private name v1 is INVALID_SYNTAX.
 # END FUNCTION INDEX
+from hashlib import sha256
+
 import pytest
 from hypothesis import given, settings
 from hypothesis import strategies as st
 
+from hit_verifier import orchestrator
 from hit_verifier.candidate import parse_candidate, render_candidate
-from hit_verifier.types import Declaration, Failure, Syntax
+from hit_verifier.types import Declaration, Failure, Limits, Profile, Syntax
 
 
 def test_all_declarations_and_round_trip() -> None:
@@ -81,7 +87,7 @@ def test_whole_word_tokens(source: bytes) -> None:
 
 
 def test_canonical_expansion_limit() -> None:
-    """Partial B9 (standalone render step only; the verify step is open until V2)."""
+    """B9, standalone render step: 64013 bytes parse, canonical output exceeds 65536."""
     source = b"hit v1 raw {" + b"point a;" * 8000 + b"}"
     syntax = parse_candidate(source)
     assert len(syntax.declarations) == 8000
@@ -285,3 +291,61 @@ def test_b8_render_then_reparse_keeps_records_ignoring_offsets(
     assert [(d.kind, d.name, d.arguments) for d in reparsed.declarations] == [
         (d.kind, d.name, d.arguments) for d in syntax.declarations
     ]
+
+
+def _no_runtime(profile: Profile) -> None:
+    """Frontend-only substitute for runtime authentication (cannot issue evidence)."""
+
+
+def test_b9_bind_boundary_counts_before_duplicate_resolution_with_frontend_runtime(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """B9, parse and bind part: 64013 bytes admitted; bind gives UNSUPPORTED before duplicates.
+
+    Run through the driver with runtime authentication substituted, so only the frontend
+    phases are exercised. The final verify step against the real runtime stays open (task 16).
+    """
+    from hit_verifier.normalization import normalize_presentation
+
+    source = b"hit v1 raw {" + b"point a;" * 8000 + b"}"
+    assert len(source) == 64013 < 65536
+    syntax = parse_candidate(source)
+    assert len(syntax.declarations) == 8000
+    assert len({d.name for d in syntax.declarations}) == 1
+    with pytest.raises(Failure) as error:
+        normalize_presentation(syntax)
+    assert error.value.args == ("UNSUPPORTED", "bind", "shape_limit")
+    monkeypatch.setattr(orchestrator, "authenticate_runtime", _no_runtime)
+    profile = Profile(
+        "3237c1496bb7566637d2bacf51c67d8c984d4e56",
+        "0" * 64,
+        sha256(b"").hexdigest(),
+        "test",
+        "2" * 64,
+        Limits(60000, 4294967296, 10000000, 4194304),
+    )
+    spec = (
+        b'{"v":1,"mode":"equivalence","tag":"raw","points":["a"],'
+        b'"edges":[],"squares":[],"marks":[]}'
+    )
+    result = orchestrator.verify(spec, source, b"", profile)
+    assert result.status == "UNSUPPORTED"
+    assert [event.phase for event in result.events] == ["spec", "parse", "bind"]
+    assert result.events[-1].detail == "shape_limit"
+    assert not result.runs and result.evidence is None
+
+
+def test_b10_future_header_version_versus_private_v2_versus_private_v1() -> None:
+    """B10: header v2 is UNSUPPORTED, private name v2 is legal, private name v1 is INVALID_SYNTAX."""
+    with pytest.raises(Failure) as future:
+        parse_candidate(b"hit v2 raw { point p; }")
+    assert future.value.args[:2] == ("UNSUPPORTED", "parse")
+    assert _records(b"hit v1 raw { point v2; }") == [("point", "v2", (), 13)]
+    _invalid_syntax(b"hit v1 raw { point v1; }")
+    # v2 is a legal name in every name position; v1 is reserved in every one.
+    assert _records(b"hit v1 raw { edge v2 : v2 -> v2; export v2 = v2; }") == [
+        ("edge", "v2", ("v2", "v2"), 13),
+        ("export", "v2", ("v2",), 33),
+    ]
+    for template in ("edge {n} : a -> a;", "edge e : {n} -> a;", "export x = {n};"):
+        _invalid_syntax(f"hit v1 raw {{ {template.format(n='v1')} }}".encode())

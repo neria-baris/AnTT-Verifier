@@ -1,8 +1,8 @@
 # BEGIN FUNCTION INDEX
 # tests.unit.test_specification.test_invalid_reference_precedes_slot_comparison(marks: tuple[Mark, ...]) -> None | Undocumented
-# tests.unit.test_specification.test_specification_counts_before_expansion() -> None | Undocumented
-# tests.unit.test_specification.test_reject_malformed_internal_diagram(candidate: Diagram) -> None | Undocumented
-# tests.unit.test_specification.test_rejects_forged_negative_index() -> None | Undocumented
+# tests.unit.test_specification.test_specification_counts_before_expansion() -> None | Supporting A9 (duplicate names; the exact A9 case is test_a9_*).
+# tests.unit.test_specification.test_reject_malformed_internal_diagram(candidate: Diagram) -> None | Supporting A11: bool count, bad tag, list edges and unordered marks in a forged Diagram.
+# tests.unit.test_specification.test_rejects_forged_negative_index() -> None | Supporting A11: negative mark index in a forged Diagram.
 # tests.unit.test_specification.test_reference_specifications() -> None | Loads all 21 reference specs (supporting A1/A2; no assertion ID claimed).
 # tests.unit.test_specification.test_reject_bad_specification(source: bytes, status: str) -> None | A2 (duplicate key, bool v, extra key), A3 (edge slot without endpoint slots), A4 (v=2).
 # tests.unit.test_specification._spec(**overrides: object) -> bytes | Undocumented
@@ -21,17 +21,35 @@
 # tests.unit.test_specification.test_r15_incomplete_public_interface_is_invalid_type_at_bind() -> None | R15: candidate omits the exported face; INVALID_TYPE at bind.
 # tests.unit.test_specification.test_r16_missing_semicolon_is_invalid_syntax_at_parse() -> None | R16: missing terminal after a point; INVALID_SYNTAX at parse, spec still loads.
 # tests.unit.test_specification.test_r17_groupoid_tag_is_unsupported_at_parse() -> None | R17: groupoid-tagged candidate is recognized and UNSUPPORTED at parse.
+# tests.unit.test_specification._large_point_spec() -> bytes | Undocumented
+# tests.unit.test_specification.test_a9_large_valid_json_is_counted_before_expansion_or_printing(monkeypatch: pytest.MonkeyPatch) -> None | A9: 5500 points (42,976 bytes) fit the wire limit; UNSUPPORTED at spec, nothing printed.
+# tests.unit.test_specification.test_a9_large_valid_json_is_counted_before_expansion_or_printing.<locals>.forbidden(*_: object, **__: object) -> object | Undocumented
+# tests.unit.test_specification._frontend_profile() -> Profile | Undocumented
+# tests.unit.test_specification._no_runtime(profile: Profile) -> None | Frontend-only substitute for runtime authentication (cannot issue evidence).
+# tests.unit.test_specification.test_a10_validator_fault_is_not_recoded_as_malformed_json(monkeypatch: pytest.MonkeyPatch, fault: type[Exception]) -> None | A10: a non-validation fault after JSON decoding gives INTERNAL_ERROR, never INVALID_SYNTAX.
+# tests.unit.test_specification.test_a10_validator_fault_is_not_recoded_as_malformed_json.<locals>.broken(*_: object, **__: object) -> object | Undocumented
+# tests.unit.test_specification.test_a10_later_trusted_stage_fault_gives_internal_error_without_candidate_phase(monkeypatch: pytest.MonkeyPatch) -> None | A10: a fault inside reference normalization (after scalar validation) stops at spec.
+# tests.unit.test_specification.test_a10_later_trusted_stage_fault_gives_internal_error_without_candidate_phase.<locals>.broken(*_: object, **__: object) -> object | Undocumented
+# tests.unit.test_specification.test_a11_forged_diagram_is_internal_error_before_use(name: str, position: str) -> None | A11: negative index, bool coordinate, wrong arity or unordered marks; both arguments.
+# tests.unit.test_specification.run_optimized(script: str) -> subprocess.CompletedProcess[str] | Run a script under python -O with the project source importable; bounded to 120 s.
+# tests.unit.test_specification.test_a11_forged_diagram_is_rejected_under_python_optimization() -> None | A11: the same forged Diagrams give INTERNAL_ERROR with asserts stripped (python -O).
 # END FUNCTION INDEX
 import hashlib
 import json
+import os
+import subprocess
+import sys
+import textwrap
 from pathlib import Path
+from typing import cast
 
 import pytest
 
+from hit_verifier import orchestrator, specification
 from hit_verifier.candidate import parse_candidate
 from hit_verifier.normalization import normalize_presentation
 from hit_verifier.specification import bind_public_interface, load_specification
-from hit_verifier.types import Diagram, Failure, Mark, Specification
+from hit_verifier.types import Diagram, Failure, Limits, Mark, Profile, Side, Specification, Tag
 
 
 @pytest.mark.parametrize("marks", [(Mark("e", 1, 0),), (Mark("a", 0, 0), Mark("b", 0, 0))])
@@ -43,6 +61,7 @@ def test_invalid_reference_precedes_slot_comparison(marks: tuple[Mark, ...]) -> 
 
 
 def test_specification_counts_before_expansion() -> None:
+    """Supporting A9 (duplicate names; the exact A9 case is test_a9_*)."""
     from hit_verifier.specification import load_specification
 
     source = json.dumps(
@@ -60,19 +79,21 @@ def test_specification_counts_before_expansion() -> None:
     "candidate",
     [
         Diagram("raw", True, (), (), ()),
-        Diagram("bogus", 1, (), (), ()),
+        Diagram(cast(Tag, "bogus"), 1, (), (), ()),
         Diagram("raw", 1, ((False, False),), (), ()),
-        Diagram("raw", 1, [], (), ()),
+        Diagram("raw", 1, cast(tuple[tuple[int, int], ...], []), (), ()),
         Diagram("raw", 1, (), (), (Mark("z", 0, 0), Mark("a", 0, 0))),
     ],
 )
 def test_reject_malformed_internal_diagram(candidate: Diagram) -> None:
+    """Supporting A11: bool count, bad tag, list edges and unordered marks in a forged Diagram."""
     with pytest.raises(Failure) as error:
         bind_public_interface(Specification(Diagram("raw", 1, (), (), ()), "digest"), candidate)
     assert error.value.args[:2] == ("INTERNAL_ERROR", "bind")
 
 
 def test_rejects_forged_negative_index() -> None:
+    """Supporting A11: negative mark index in a forged Diagram."""
     reference = Diagram("raw", 1, (), (), (Mark("x", 0, 0),))
     candidate = Diagram("raw", 1, (), (), (Mark("x", 0, -1),))
     with pytest.raises(Failure) as error:
@@ -343,3 +364,180 @@ def test_r17_groupoid_tag_is_unsupported_at_parse() -> None:
     with pytest.raises(Failure) as error:
         parse_candidate((FIXTURES / "R17.candidate.hit").read_bytes())
     assert error.value.args[:2] == ("UNSUPPORTED", "parse")
+
+
+def _large_point_spec() -> bytes:
+    document = dict(
+        v=1,
+        mode="equivalence",
+        tag="raw",
+        points=[f"a{n}" for n in range(5500)],
+        edges=[],
+        squares=[],
+        marks=[],
+    )
+    return json.dumps(document, separators=(",", ":")).encode()
+
+
+def test_a9_large_valid_json_is_counted_before_expansion_or_printing(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A9: 5500 points (42,976 bytes) fit the wire limit; UNSUPPORTED at spec, nothing printed."""
+    source = _large_point_spec()
+    assert len(source) == 42976 < 65536
+
+    def forbidden(*_: object, **__: object) -> object:
+        raise AssertionError("expansion or printing reached before the count check")
+
+    monkeypatch.setattr(specification, "normalize_presentation", forbidden)
+    monkeypatch.setattr("hit_verifier.candidate.render_candidate", forbidden)
+    monkeypatch.setattr("hit_verifier.normalization.render_candidate", forbidden)
+    assert _load_failure(source).args == ("UNSUPPORTED", "spec", "shape_limit")
+    # Exactly at the cap the same document is still expanded.
+    monkeypatch.undo()
+    at_cap = json.loads(source)
+    at_cap["points"] = at_cap["points"][:64]
+    assert load_specification(json.dumps(at_cap).encode()).reference.points == 64
+
+
+def _frontend_profile() -> Profile:
+    return Profile(
+        "3237c1496bb7566637d2bacf51c67d8c984d4e56",
+        "0" * 64,
+        hashlib.sha256(b"").hexdigest(),
+        "test",
+        "2" * 64,
+        Limits(60000, 4294967296, 10000000, 4194304),
+    )
+
+
+def _no_runtime(profile: Profile) -> None:
+    """Frontend-only substitute for runtime authentication (cannot issue evidence)."""
+
+
+class _InjectedFault(Exception):
+    pass
+
+
+@pytest.mark.parametrize("fault", [_InjectedFault, RuntimeError, ValueError, RecursionError])
+def test_a10_validator_fault_is_not_recoded_as_malformed_json(
+    monkeypatch: pytest.MonkeyPatch, fault: type[Exception]
+) -> None:
+    """A10: a non-validation fault after JSON decoding gives INTERNAL_ERROR, never INVALID_SYNTAX."""
+
+    def broken(*_: object, **__: object) -> object:
+        raise fault("injected")
+
+    monkeypatch.setattr(specification._SpecificationInput, "model_validate", broken)  # pyright: ignore[reportPrivateUsage]
+    with pytest.raises(fault):
+        load_specification(_spec())
+    monkeypatch.setattr(orchestrator, "authenticate_runtime", _no_runtime)
+    result = orchestrator.verify(_spec(), b"hit v1 raw { point p; }", b"", _frontend_profile())
+    assert result.status == "INTERNAL_ERROR"
+    assert [event.phase for event in result.events] == ["spec"]
+    assert not result.runs and result.evidence is None
+
+
+def test_a10_later_trusted_stage_fault_gives_internal_error_without_candidate_phase(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A10: a fault inside reference normalization (after scalar validation) stops at spec."""
+
+    def broken(*_: object, **__: object) -> object:
+        raise RuntimeError("injected")
+
+    monkeypatch.setattr(specification, "normalize_presentation", broken)
+    monkeypatch.setattr(orchestrator, "authenticate_runtime", _no_runtime)
+    result = orchestrator.verify(_spec(), b"hit v1 raw { point p; }", b"", _frontend_profile())
+    assert result.status == "INTERNAL_ERROR"
+    assert [event.phase for event in result.events] == ["spec"]
+    assert not result.runs and result.evidence is None
+
+
+_ONE_POINT = Diagram("raw", 1, (), (), ())
+_FORGED = {
+    "negative_edge_endpoint": Diagram("raw", 1, ((0, -1),), (), ()),
+    "negative_square_side": Diagram(
+        "raw",
+        1,
+        (),
+        ((Side("vertex", -1), Side("vertex", -1), Side("vertex", -1), Side("vertex", -1)),),
+        (),
+    ),
+    "negative_mark_index": Diagram("raw", 1, (), (), (Mark("x", 0, -1),)),
+    "bool_coordinate": Diagram("raw", 1, ((False, False),), (), ()),
+    "bool_point_count": Diagram("raw", cast(int, True), (), (), ()),
+    "edge_arity_three": Diagram("raw", 1, cast(tuple[tuple[int, int], ...], ((0, 0, 0),)), (), ()),
+    "square_arity_three": Diagram(
+        "raw",
+        1,
+        (),
+        cast(tuple[tuple[Side, Side, Side, Side], ...], ((Side("vertex", 0),) * 3,)),
+        (),
+    ),
+    "unordered_marks": Diagram("raw", 1, (), (), (Mark("z", 0, 0), Mark("a", 0, 0))),
+    "list_marks": Diagram("raw", 1, (), (), cast(tuple[Mark, ...], [])),
+}
+
+
+@pytest.mark.parametrize("name", sorted(_FORGED))
+@pytest.mark.parametrize("position", ["reference", "candidate"])
+def test_a11_forged_diagram_is_internal_error_before_use(name: str, position: str) -> None:
+    """A11: negative index, bool coordinate, wrong arity or unordered marks; both arguments."""
+    forged = _FORGED[name]
+    reference, candidate = (forged, _ONE_POINT) if position == "reference" else (_ONE_POINT, forged)
+    failure = _bind_failure(Specification(reference, "digest"), candidate)
+    assert failure.args == ("INTERNAL_ERROR", "bind", "invalid_internal_diagram")
+
+
+_OPTIMIZED_SCRIPT = textwrap.dedent(
+    """
+    import sys
+    from typing import cast
+    assert not __debug__
+    from hit_verifier.specification import bind_public_interface
+    from hit_verifier.types import Diagram, Failure, Mark, Side, Specification
+    one = Diagram("raw", 1, (), (), ())
+    forged = [
+        Diagram("raw", 1, ((0, -1),), (), ()),
+        Diagram("raw", 1, (), ((Side("vertex", -1),) * 4,), ()),
+        Diagram("raw", 1, (), (), (Mark("x", 0, -1),)),
+        Diagram("raw", 1, ((False, False),), (), ()),
+        Diagram("raw", True, (), (), ()),
+        Diagram("raw", 1, ((0, 0, 0),), (), ()),
+        Diagram("raw", 1, (), ((Side("vertex", 0),) * 3,), ()),
+        Diagram("raw", 1, (), (), (Mark("z", 0, 0), Mark("a", 0, 0))),
+    ]
+    for diagram in forged:
+        for pair in ((diagram, one), (one, diagram)):
+            try:
+                bind_public_interface(Specification(pair[0], "d"), pair[1])
+            except Failure as error:
+                assert error.args[0] == "INTERNAL_ERROR", error.args
+            else:
+                sys.exit("forged diagram accepted: %r" % (diagram,))
+    print("ok")
+    """
+)
+
+
+def run_optimized(script: str) -> subprocess.CompletedProcess[str]:
+    """Run a script under python -O with the project source importable; bounded to 120 s."""
+    root = Path(__file__).resolve().parents[2]
+    env = {**os.environ, "PYTHONPATH": str(root / "src")}
+    return subprocess.run(
+        [sys.executable, "-O", "-c", script],
+        capture_output=True,
+        text=True,
+        timeout=120,
+        env=env,
+        cwd=root,
+        check=False,
+    )
+
+
+def test_a11_forged_diagram_is_rejected_under_python_optimization() -> None:
+    """A11: the same forged Diagrams give INTERNAL_ERROR with asserts stripped (python -O)."""
+    completed = run_optimized(_OPTIMIZED_SCRIPT)
+    assert completed.returncode == 0, completed.stderr
+    assert completed.stdout.strip() == "ok"

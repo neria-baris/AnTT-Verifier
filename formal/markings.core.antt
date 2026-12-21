@@ -1,0 +1,357 @@
+-- Formal Markings library (task 10, layout item 3). Checked after formal/foundation.core.antt and formal/reflections.core.antt as one ordered unit.
+-- No imports, axioms, postulates, holes or native extensions. Project code; the only reused material is Foundation and Reflections
+-- (pathpOverProps and pathpIsProp are the Reflections lemmas, which keep their upstream notices there). No upstream text is copied here.
+-- See docs/design/formal-markings.md for the declaration list, dependency order and test plan.
+
+-- 1. Sethood helper and the square type
+-- Proposition implies set: the classical cubical filler (parallel paths p q : x = y in a proposition are joined).
+propIsSet : (X : Type 0) → isProp X → isSet X
+propIsSet = λ X h x y p q. ⟨j i⟩ hcom 0 1 X [i = 0 ↦ k. h x x @ k | i = 1 ↦ k. h x y @ k | j = 0 ↦ k. h x (p @ i) @ k | j = 1 ↦ k. h x (q @ i) @ k] x
+
+-- Square with prescribed sides: coordinates i rightwards, j upwards; bottom a to b (j = 0), top c to d (j = 1), left a to c (i = 0), right b to d (i = 1).
+SqT : (X : Type 0) (a b c d : X) (eB : Path X a b) (eT : Path X c d) (eL : Path X a c) (eR : Path X b d) → Type 0
+SqT = λ X a b c d eB eT eL eR. Ext (i j. X) [i = 0 ↦ eL @ j | i = 1 ↦ eR @ j | j = 0 ↦ eB @ i | j = 1 ↦ eT @ i]
+
+-- Dependent square lemma: over compatible prescribed sides a square in a set is unique (it is a dependent path over a line of propositions).
+sqIsProp : (Y : Type 0) → isSet Y → (a b c d : Y) (eB : Path Y a b) (eT : Path Y c d) (eL : Path Y a c) (eR : Path Y b d) → isProp (SqT Y a b c d eB eT eL eR)
+sqIsProp = λ Y sY a b c d eB eT eL eR s s'.
+  let w : Path (PathP (i. Path Y (eB @ i) (eT @ i)) eL eR) (⟨i⟩ ⟨j⟩ s @ i j) (⟨i⟩ ⟨j⟩ s' @ i j)
+        = pathpIsProp (λ (i : 𝕀). Path Y (eB @ i) (eT @ i)) (λ (i : 𝕀). propIsSet (Path Y (eB @ i) (eT @ i)) (sY (eB @ i) (eT @ i))) eL eR (⟨i⟩ ⟨j⟩ s @ i j) (⟨i⟩ ⟨j⟩ s' @ i j) in
+  ⟨k⟩ ⟨i j⟩ (w @ k) @ i @ j
+
+-- 2. The marking interface used by the generic marked inverse (Type 1: it quantifies over Type 0)
+record MarkKit : Type 1 where
+  M : Type 0 → Type 0
+  map : (X Y : Type 0) → (X → Y) → M X → M Y
+  mapId : (X : Type 0) (m : M X) → Path (M X) (map X X (λ x. x) m) m
+  mapComp : (X Y Z : Type 0) (f : X → Y) (g : Y → Z) (m : M X) → Path (M Z) (map X Z (λ x. g (f x)) m) (map Y Z g (map X Y f m))
+  htpy : (X Y : Type 0) (k l : X → Y) → ((x : X) → Path Y (k x) (l x)) → (m : M X) → Path (M Y) (map X Y k m) (map X Y l m)
+
+-- Marked inverse: from h : M(f) a = b and the inverse data g, g sends b to a. Reverse ap (M g) h, undo composition, act with the inverse homotopy, then identity law.
+markedInverse : (K : MarkKit) (A B : Type 0) (f : A → B) (d : InverseData A B f) (a : K.M A) (b : K.M B) → Path (K.M B) (K.map A B f a) b → Path (K.M A) (K.map B A d.inverse b) a
+markedInverse = λ K A B f d a b h.
+  let g : B → A = d.inverse in
+  let s1 : Path (K.M A) (K.map B A g b) (K.map B A g (K.map A B f a)) = pathInverse (K.M A) (K.map B A g (K.map A B f a)) (K.map B A g b) (pathApply (K.M B) (K.M A) (K.map B A g) (K.map A B f a) b h) in
+  let s2 : Path (K.M A) (K.map B A g (K.map A B f a)) (K.map A A (λ x. g (f x)) a) = pathInverse (K.M A) (K.map A A (λ x. g (f x)) a) (K.map B A g (K.map A B f a)) (K.mapComp A B A f g a) in
+  let s3 : Path (K.M A) (K.map A A (λ x. g (f x)) a) (K.map A A (λ x. x) a) = K.htpy A A (λ x. g (f x)) (λ x. x) d.leftInverse a in
+  let s4 : Path (K.M A) (K.map A A (λ x. x) a) a = K.mapId A a in
+  pathCompose (K.M A) (K.map B A g b) (K.map A A (λ x. x) a) a
+    (pathCompose (K.M A) (K.map B A g b) (K.map A A (λ x. g (f x)) a) (K.map A A (λ x. x) a) (pathCompose (K.M A) (K.map B A g b) (K.map B A g (K.map A B f a)) (K.map A A (λ x. g (f x)) a) s1 s2) s3) s4
+
+-- The witness shape of the target P for a marking kit: function, contractibility of every fibre of that function, marking path.
+record MarkedEquiv (K : MarkKit) (A : Type 0) (B : Type 0) (a : K.M A) (b : K.M B) : Type 0 where
+  map : A → B
+  isEq : IsEquiv A B map
+  marking : Path (K.M B) (K.map A B map a) b
+
+idMarkedEquiv : (K : MarkKit) (A : Type 0) (a : K.M A) → MarkedEquiv K A A a a
+idMarkedEquiv = λ K A a. record {map = λ x. x; isEq = inverseToEquiv A A (λ x. x) (record {inverse = λ x. x; leftInverse = λ x. ⟨_⟩ x; rightInverse = λ x. ⟨_⟩ x}); marking = K.mapId A a}
+
+markedEquivInverseMarking : (K : MarkKit) (A B : Type 0) (a : K.M A) (b : K.M B) (e : MarkedEquiv K A B a b) → Path (K.M A) (K.map B A (equivalenceInverse A B e.map e.isEq) b) a
+markedEquivInverseMarking = λ K A B a b e. markedInverse K A B e.map (equivalenceInverseData A B e.map e.isEq) a b e.marking
+
+markedEquivSymmetric : (K : MarkKit) (A B : Type 0) (a : K.M A) (b : K.M B) → MarkedEquiv K A B a b → MarkedEquiv K B A b a
+markedEquivSymmetric = λ K A B a b e. record {map = equivalenceInverse A B e.map e.isEq; isEq = equivalenceSymmetric A B e.map e.isEq; marking = markedEquivInverseMarking K A B a b e}
+
+-- 3. Empty marking: the empty record is Unit
+EmptyMarking : Type 0 → Type 0
+EmptyMarking = λ X. Unit
+
+emptyMarkingMap : (X Y : Type 0) (f : X → Y) → EmptyMarking X → EmptyMarking Y
+emptyMarkingMap = λ X Y f m. unit
+
+emptyMarkingHtpy : (X Y : Type 0) (k l : X → Y) (H : (x : X) → Path Y (k x) (l x)) (m : EmptyMarking X) → Path (EmptyMarking Y) (emptyMarkingMap X Y k m) (emptyMarkingMap X Y l m)
+emptyMarkingHtpy = λ X Y k l H m. ⟨_⟩ unit
+
+emptyMarkingMapId : (X : Type 0) (m : EmptyMarking X) → Path (EmptyMarking X) (emptyMarkingMap X X (λ x. x) m) m
+emptyMarkingMapId = λ X m. unitPath m
+
+emptyMarkingMapComp : (X Y Z : Type 0) (f : X → Y) (g : Y → Z) (m : EmptyMarking X) → Path (EmptyMarking Z) (emptyMarkingMap X Z (λ x. g (f x)) m) (emptyMarkingMap Y Z g (emptyMarkingMap X Y f m))
+emptyMarkingMapComp = λ X Y Z f g m. ⟨_⟩ unit
+
+emptyMarkingKit : MarkKit
+emptyMarkingKit = record {M = λ X. EmptyMarking X; map = emptyMarkingMap; mapId = emptyMarkingMapId; mapComp = emptyMarkingMapComp; htpy = emptyMarkingHtpy}
+
+emptyMarkingUnique : (Y : Type 0) (m1 m2 : EmptyMarking Y) → Path (EmptyMarking Y) m1 m2
+emptyMarkingUnique = λ Y m1 m2. pathCompose Unit m1 unit m2 (pathInverse Unit unit m1 (unitPath m1)) (unitPath m2)
+
+-- 4. Shape PointMarking
+-- PointMarking
+record PointMarking (X : Type 0) : Type 0 where
+  v : X
+
+pointMarkingMap : (X Y : Type 0) (f : X → Y) → PointMarking X → PointMarking Y
+pointMarkingMap = λ X Y f m. record {v = f m.v}
+
+pointMarkingHtpy : (X Y : Type 0) (k l : X → Y) (H : (x : X) → Path Y (k x) (l x)) (m : PointMarking X) → Path (PointMarking Y) (pointMarkingMap X Y k m) (pointMarkingMap X Y l m)
+pointMarkingHtpy = λ X Y k l H m. ⟨t⟩ record {v = H m.v @ t}
+
+pointMarkingMapId : (X : Type 0) (m : PointMarking X) → Path (PointMarking X) (pointMarkingMap X X (λ x. x) m) m
+pointMarkingMapId = λ X m. ⟨t⟩ record {v = m.v}
+
+pointMarkingMapComp : (X Y Z : Type 0) (f : X → Y) (g : Y → Z) (m : PointMarking X) → Path (PointMarking Z) (pointMarkingMap X Z (λ x. g (f x)) m) (pointMarkingMap Y Z g (pointMarkingMap X Y f m))
+pointMarkingMapComp = λ X Y Z f g m. ⟨t⟩ record {v = g (f m.v)}
+
+pointMarkingKit : MarkKit
+pointMarkingKit = record {M = λ X. PointMarking X; map = pointMarkingMap; mapId = pointMarkingMapId; mapComp = pointMarkingMapComp; htpy = pointMarkingHtpy}
+
+pointMarkingSetExtend : (Y : Type 0) → isSet Y → (m1 m2 : PointMarking Y) → Path Y m1.v m2.v → Path (PointMarking Y) m1 m2
+pointMarkingSetExtend = λ Y sY m1 m2 hv.
+  ⟨t⟩ record {v = hv @ t}
+
+pointMarkingPropUnique : (Y : Type 0) → isProp Y → (m1 m2 : PointMarking Y) → Path (PointMarking Y) m1 m2
+pointMarkingPropUnique = λ Y pY m1 m2. pointMarkingSetExtend Y (propIsSet Y pY) m1 m2 (pY m1.v m2.v)
+
+pointMarkingSetHtpyExtend : (X Y : Type 0) → isSet Y → (k l : X → Y) → (m : PointMarking X) → Path Y (k m.v) (l m.v) → Path (PointMarking Y) (pointMarkingMap X Y k m) (pointMarkingMap X Y l m)
+pointMarkingSetHtpyExtend = λ X Y sY k l m hv. pointMarkingSetExtend Y sY (pointMarkingMap X Y k m) (pointMarkingMap X Y l m) hv
+
+-- 5. Shape EdgeMarking
+-- EdgeMarking
+record EdgeMarking (X : Type 0) : Type 0 where
+  v0 : X
+  v1 : X
+  e : Path X v0 v1
+
+edgeMarkingMap : (X Y : Type 0) (f : X → Y) → EdgeMarking X → EdgeMarking Y
+edgeMarkingMap = λ X Y f m. record {v0 = f m.v0; v1 = f m.v1; e = ⟨i⟩ f (m.e @ i)}
+
+edgeMarkingHtpy : (X Y : Type 0) (k l : X → Y) (H : (x : X) → Path Y (k x) (l x)) (m : EdgeMarking X) → Path (EdgeMarking Y) (edgeMarkingMap X Y k m) (edgeMarkingMap X Y l m)
+edgeMarkingHtpy = λ X Y k l H m. ⟨t⟩ record {v0 = H m.v0 @ t; v1 = H m.v1 @ t; e = ⟨i⟩ H (m.e @ i) @ t}
+
+edgeMarkingMapId : (X : Type 0) (m : EdgeMarking X) → Path (EdgeMarking X) (edgeMarkingMap X X (λ x. x) m) m
+edgeMarkingMapId = λ X m. ⟨t⟩ record {v0 = m.v0; v1 = m.v1; e = ⟨i⟩ m.e @ i}
+
+edgeMarkingMapComp : (X Y Z : Type 0) (f : X → Y) (g : Y → Z) (m : EdgeMarking X) → Path (EdgeMarking Z) (edgeMarkingMap X Z (λ x. g (f x)) m) (edgeMarkingMap Y Z g (edgeMarkingMap X Y f m))
+edgeMarkingMapComp = λ X Y Z f g m. ⟨t⟩ record {v0 = g (f m.v0); v1 = g (f m.v1); e = ⟨i⟩ g (f (m.e @ i))}
+
+edgeMarkingKit : MarkKit
+edgeMarkingKit = record {M = λ X. EdgeMarking X; map = edgeMarkingMap; mapId = edgeMarkingMapId; mapComp = edgeMarkingMapComp; htpy = edgeMarkingHtpy}
+
+edgeMarkingSetExtend : (Y : Type 0) → isSet Y → (m1 m2 : EdgeMarking Y) → Path Y m1.v0 m2.v0 → Path Y m1.v1 m2.v1 → Path (EdgeMarking Y) m1 m2
+edgeMarkingSetExtend = λ Y sY m1 m2 hv0 hv1.
+  let e' : PathP (t. Path Y (hv0 @ t) (hv1 @ t)) m1.e m2.e = pathpOverProps (λ (t : 𝕀). Path Y (hv0 @ t) (hv1 @ t)) (λ (t : 𝕀). sY (hv0 @ t) (hv1 @ t)) m1.e m2.e in
+  ⟨t⟩ record {v0 = hv0 @ t; v1 = hv1 @ t; e = e' @ t}
+
+edgeMarkingPropUnique : (Y : Type 0) → isProp Y → (m1 m2 : EdgeMarking Y) → Path (EdgeMarking Y) m1 m2
+edgeMarkingPropUnique = λ Y pY m1 m2. edgeMarkingSetExtend Y (propIsSet Y pY) m1 m2 (pY m1.v0 m2.v0) (pY m1.v1 m2.v1)
+
+edgeMarkingSetHtpyExtend : (X Y : Type 0) → isSet Y → (k l : X → Y) → (m : EdgeMarking X) → Path Y (k m.v0) (l m.v0) → Path Y (k m.v1) (l m.v1) → Path (EdgeMarking Y) (edgeMarkingMap X Y k m) (edgeMarkingMap X Y l m)
+edgeMarkingSetHtpyExtend = λ X Y sY k l m hv0 hv1. edgeMarkingSetExtend Y sY (edgeMarkingMap X Y k m) (edgeMarkingMap X Y l m) hv0 hv1
+
+-- 6. Shape SquareMarking
+-- SquareMarking
+record SquareMarking (X : Type 0) : Type 0 where
+  v00 : X
+  v10 : X
+  v01 : X
+  v11 : X
+  eB : Path X v00 v10
+  eT : Path X v01 v11
+  eL : Path X v00 v01
+  eR : Path X v10 v11
+  s : SqT X v00 v10 v01 v11 eB eT eL eR
+
+squareMarkingMap : (X Y : Type 0) (f : X → Y) → SquareMarking X → SquareMarking Y
+squareMarkingMap = λ X Y f m. record {v00 = f m.v00; v10 = f m.v10; v01 = f m.v01; v11 = f m.v11; eB = ⟨i⟩ f (m.eB @ i); eT = ⟨i⟩ f (m.eT @ i); eL = ⟨i⟩ f (m.eL @ i); eR = ⟨i⟩ f (m.eR @ i); s = ⟨i j⟩ f (m.s @ i j)}
+
+squareMarkingHtpy : (X Y : Type 0) (k l : X → Y) (H : (x : X) → Path Y (k x) (l x)) (m : SquareMarking X) → Path (SquareMarking Y) (squareMarkingMap X Y k m) (squareMarkingMap X Y l m)
+squareMarkingHtpy = λ X Y k l H m. ⟨t⟩ record {v00 = H m.v00 @ t; v10 = H m.v10 @ t; v01 = H m.v01 @ t; v11 = H m.v11 @ t; eB = ⟨i⟩ H (m.eB @ i) @ t; eT = ⟨i⟩ H (m.eT @ i) @ t; eL = ⟨i⟩ H (m.eL @ i) @ t; eR = ⟨i⟩ H (m.eR @ i) @ t; s = ⟨i j⟩ H (m.s @ i j) @ t}
+
+squareMarkingMapId : (X : Type 0) (m : SquareMarking X) → Path (SquareMarking X) (squareMarkingMap X X (λ x. x) m) m
+squareMarkingMapId = λ X m. ⟨t⟩ record {v00 = m.v00; v10 = m.v10; v01 = m.v01; v11 = m.v11; eB = ⟨i⟩ m.eB @ i; eT = ⟨i⟩ m.eT @ i; eL = ⟨i⟩ m.eL @ i; eR = ⟨i⟩ m.eR @ i; s = ⟨i j⟩ m.s @ i j}
+
+squareMarkingMapComp : (X Y Z : Type 0) (f : X → Y) (g : Y → Z) (m : SquareMarking X) → Path (SquareMarking Z) (squareMarkingMap X Z (λ x. g (f x)) m) (squareMarkingMap Y Z g (squareMarkingMap X Y f m))
+squareMarkingMapComp = λ X Y Z f g m. ⟨t⟩ record {v00 = g (f m.v00); v10 = g (f m.v10); v01 = g (f m.v01); v11 = g (f m.v11); eB = ⟨i⟩ g (f (m.eB @ i)); eT = ⟨i⟩ g (f (m.eT @ i)); eL = ⟨i⟩ g (f (m.eL @ i)); eR = ⟨i⟩ g (f (m.eR @ i)); s = ⟨i j⟩ g (f (m.s @ i j))}
+
+squareMarkingKit : MarkKit
+squareMarkingKit = record {M = λ X. SquareMarking X; map = squareMarkingMap; mapId = squareMarkingMapId; mapComp = squareMarkingMapComp; htpy = squareMarkingHtpy}
+
+squareMarkingSetExtend : (Y : Type 0) → isSet Y → (m1 m2 : SquareMarking Y) → Path Y m1.v00 m2.v00 → Path Y m1.v10 m2.v10 → Path Y m1.v01 m2.v01 → Path Y m1.v11 m2.v11 → Path (SquareMarking Y) m1 m2
+squareMarkingSetExtend = λ Y sY m1 m2 hv00 hv10 hv01 hv11.
+  let eB' : PathP (t. Path Y (hv00 @ t) (hv10 @ t)) m1.eB m2.eB = pathpOverProps (λ (t : 𝕀). Path Y (hv00 @ t) (hv10 @ t)) (λ (t : 𝕀). sY (hv00 @ t) (hv10 @ t)) m1.eB m2.eB in
+  let eT' : PathP (t. Path Y (hv01 @ t) (hv11 @ t)) m1.eT m2.eT = pathpOverProps (λ (t : 𝕀). Path Y (hv01 @ t) (hv11 @ t)) (λ (t : 𝕀). sY (hv01 @ t) (hv11 @ t)) m1.eT m2.eT in
+  let eL' : PathP (t. Path Y (hv00 @ t) (hv01 @ t)) m1.eL m2.eL = pathpOverProps (λ (t : 𝕀). Path Y (hv00 @ t) (hv01 @ t)) (λ (t : 𝕀). sY (hv00 @ t) (hv01 @ t)) m1.eL m2.eL in
+  let eR' : PathP (t. Path Y (hv10 @ t) (hv11 @ t)) m1.eR m2.eR = pathpOverProps (λ (t : 𝕀). Path Y (hv10 @ t) (hv11 @ t)) (λ (t : 𝕀). sY (hv10 @ t) (hv11 @ t)) m1.eR m2.eR in
+  let s' : PathP (t. SqT Y (hv00 @ t) (hv10 @ t) (hv01 @ t) (hv11 @ t) (eB' @ t) (eT' @ t) (eL' @ t) (eR' @ t)) m1.s m2.s = pathpOverProps (λ (t : 𝕀). SqT Y (hv00 @ t) (hv10 @ t) (hv01 @ t) (hv11 @ t) (eB' @ t) (eT' @ t) (eL' @ t) (eR' @ t)) (λ (t : 𝕀). sqIsProp Y sY (hv00 @ t) (hv10 @ t) (hv01 @ t) (hv11 @ t) (eB' @ t) (eT' @ t) (eL' @ t) (eR' @ t)) m1.s m2.s in
+  ⟨t⟩ record {v00 = hv00 @ t; v10 = hv10 @ t; v01 = hv01 @ t; v11 = hv11 @ t; eB = eB' @ t; eT = eT' @ t; eL = eL' @ t; eR = eR' @ t; s = s' @ t}
+
+squareMarkingPropUnique : (Y : Type 0) → isProp Y → (m1 m2 : SquareMarking Y) → Path (SquareMarking Y) m1 m2
+squareMarkingPropUnique = λ Y pY m1 m2. squareMarkingSetExtend Y (propIsSet Y pY) m1 m2 (pY m1.v00 m2.v00) (pY m1.v10 m2.v10) (pY m1.v01 m2.v01) (pY m1.v11 m2.v11)
+
+squareMarkingSetHtpyExtend : (X Y : Type 0) → isSet Y → (k l : X → Y) → (m : SquareMarking X) → Path Y (k m.v00) (l m.v00) → Path Y (k m.v10) (l m.v10) → Path Y (k m.v01) (l m.v01) → Path Y (k m.v11) (l m.v11) → Path (SquareMarking Y) (squareMarkingMap X Y k m) (squareMarkingMap X Y l m)
+squareMarkingSetHtpyExtend = λ X Y sY k l m hv00 hv10 hv01 hv11. squareMarkingSetExtend Y sY (squareMarkingMap X Y k m) (squareMarkingMap X Y l m) hv00 hv10 hv01 hv11
+
+-- 7. Shape DiskMarking
+-- DiskMarking
+record DiskMarking (X : Type 0) : Type 0 where
+  v : X
+  s : SqT X v v v v (pathRefl X v) (pathRefl X v) (pathRefl X v) (pathRefl X v)
+
+diskMarkingMap : (X Y : Type 0) (f : X → Y) → DiskMarking X → DiskMarking Y
+diskMarkingMap = λ X Y f m. record {v = f m.v; s = ⟨i j⟩ f (m.s @ i j)}
+
+diskMarkingHtpy : (X Y : Type 0) (k l : X → Y) (H : (x : X) → Path Y (k x) (l x)) (m : DiskMarking X) → Path (DiskMarking Y) (diskMarkingMap X Y k m) (diskMarkingMap X Y l m)
+diskMarkingHtpy = λ X Y k l H m. ⟨t⟩ record {v = H m.v @ t; s = ⟨i j⟩ H (m.s @ i j) @ t}
+
+diskMarkingMapId : (X : Type 0) (m : DiskMarking X) → Path (DiskMarking X) (diskMarkingMap X X (λ x. x) m) m
+diskMarkingMapId = λ X m. ⟨t⟩ record {v = m.v; s = ⟨i j⟩ m.s @ i j}
+
+diskMarkingMapComp : (X Y Z : Type 0) (f : X → Y) (g : Y → Z) (m : DiskMarking X) → Path (DiskMarking Z) (diskMarkingMap X Z (λ x. g (f x)) m) (diskMarkingMap Y Z g (diskMarkingMap X Y f m))
+diskMarkingMapComp = λ X Y Z f g m. ⟨t⟩ record {v = g (f m.v); s = ⟨i j⟩ g (f (m.s @ i j))}
+
+diskMarkingKit : MarkKit
+diskMarkingKit = record {M = λ X. DiskMarking X; map = diskMarkingMap; mapId = diskMarkingMapId; mapComp = diskMarkingMapComp; htpy = diskMarkingHtpy}
+
+diskMarkingSetExtend : (Y : Type 0) → isSet Y → (m1 m2 : DiskMarking Y) → Path Y m1.v m2.v → Path (DiskMarking Y) m1 m2
+diskMarkingSetExtend = λ Y sY m1 m2 hv.
+  let s' : PathP (t. SqT Y (hv @ t) (hv @ t) (hv @ t) (hv @ t) (pathRefl Y (hv @ t)) (pathRefl Y (hv @ t)) (pathRefl Y (hv @ t)) (pathRefl Y (hv @ t))) m1.s m2.s = pathpOverProps (λ (t : 𝕀). SqT Y (hv @ t) (hv @ t) (hv @ t) (hv @ t) (pathRefl Y (hv @ t)) (pathRefl Y (hv @ t)) (pathRefl Y (hv @ t)) (pathRefl Y (hv @ t))) (λ (t : 𝕀). sqIsProp Y sY (hv @ t) (hv @ t) (hv @ t) (hv @ t) (pathRefl Y (hv @ t)) (pathRefl Y (hv @ t)) (pathRefl Y (hv @ t)) (pathRefl Y (hv @ t))) m1.s m2.s in
+  ⟨t⟩ record {v = hv @ t; s = s' @ t}
+
+diskMarkingPropUnique : (Y : Type 0) → isProp Y → (m1 m2 : DiskMarking Y) → Path (DiskMarking Y) m1 m2
+diskMarkingPropUnique = λ Y pY m1 m2. diskMarkingSetExtend Y (propIsSet Y pY) m1 m2 (pY m1.v m2.v)
+
+diskMarkingSetHtpyExtend : (X Y : Type 0) → isSet Y → (k l : X → Y) → (m : DiskMarking X) → Path Y (k m.v) (l m.v) → Path (DiskMarking Y) (diskMarkingMap X Y k m) (diskMarkingMap X Y l m)
+diskMarkingSetHtpyExtend = λ X Y sY k l m hv. diskMarkingSetExtend Y sY (diskMarkingMap X Y k m) (diskMarkingMap X Y l m) hv
+
+-- 8. Shape TorusMarking
+-- TorusMarking
+record TorusMarking (X : Type 0) : Type 0 where
+  v : X
+  a : Path X v v
+  b : Path X v v
+  s : SqT X v v v v a a b b
+
+torusMarkingMap : (X Y : Type 0) (f : X → Y) → TorusMarking X → TorusMarking Y
+torusMarkingMap = λ X Y f m. record {v = f m.v; a = ⟨i⟩ f (m.a @ i); b = ⟨i⟩ f (m.b @ i); s = ⟨i j⟩ f (m.s @ i j)}
+
+torusMarkingHtpy : (X Y : Type 0) (k l : X → Y) (H : (x : X) → Path Y (k x) (l x)) (m : TorusMarking X) → Path (TorusMarking Y) (torusMarkingMap X Y k m) (torusMarkingMap X Y l m)
+torusMarkingHtpy = λ X Y k l H m. ⟨t⟩ record {v = H m.v @ t; a = ⟨i⟩ H (m.a @ i) @ t; b = ⟨i⟩ H (m.b @ i) @ t; s = ⟨i j⟩ H (m.s @ i j) @ t}
+
+torusMarkingMapId : (X : Type 0) (m : TorusMarking X) → Path (TorusMarking X) (torusMarkingMap X X (λ x. x) m) m
+torusMarkingMapId = λ X m. ⟨t⟩ record {v = m.v; a = ⟨i⟩ m.a @ i; b = ⟨i⟩ m.b @ i; s = ⟨i j⟩ m.s @ i j}
+
+torusMarkingMapComp : (X Y Z : Type 0) (f : X → Y) (g : Y → Z) (m : TorusMarking X) → Path (TorusMarking Z) (torusMarkingMap X Z (λ x. g (f x)) m) (torusMarkingMap Y Z g (torusMarkingMap X Y f m))
+torusMarkingMapComp = λ X Y Z f g m. ⟨t⟩ record {v = g (f m.v); a = ⟨i⟩ g (f (m.a @ i)); b = ⟨i⟩ g (f (m.b @ i)); s = ⟨i j⟩ g (f (m.s @ i j))}
+
+torusMarkingKit : MarkKit
+torusMarkingKit = record {M = λ X. TorusMarking X; map = torusMarkingMap; mapId = torusMarkingMapId; mapComp = torusMarkingMapComp; htpy = torusMarkingHtpy}
+
+torusMarkingSetExtend : (Y : Type 0) → isSet Y → (m1 m2 : TorusMarking Y) → Path Y m1.v m2.v → Path (TorusMarking Y) m1 m2
+torusMarkingSetExtend = λ Y sY m1 m2 hv.
+  let a' : PathP (t. Path Y (hv @ t) (hv @ t)) m1.a m2.a = pathpOverProps (λ (t : 𝕀). Path Y (hv @ t) (hv @ t)) (λ (t : 𝕀). sY (hv @ t) (hv @ t)) m1.a m2.a in
+  let b' : PathP (t. Path Y (hv @ t) (hv @ t)) m1.b m2.b = pathpOverProps (λ (t : 𝕀). Path Y (hv @ t) (hv @ t)) (λ (t : 𝕀). sY (hv @ t) (hv @ t)) m1.b m2.b in
+  let s' : PathP (t. SqT Y (hv @ t) (hv @ t) (hv @ t) (hv @ t) (a' @ t) (a' @ t) (b' @ t) (b' @ t)) m1.s m2.s = pathpOverProps (λ (t : 𝕀). SqT Y (hv @ t) (hv @ t) (hv @ t) (hv @ t) (a' @ t) (a' @ t) (b' @ t) (b' @ t)) (λ (t : 𝕀). sqIsProp Y sY (hv @ t) (hv @ t) (hv @ t) (hv @ t) (a' @ t) (a' @ t) (b' @ t) (b' @ t)) m1.s m2.s in
+  ⟨t⟩ record {v = hv @ t; a = a' @ t; b = b' @ t; s = s' @ t}
+
+torusMarkingPropUnique : (Y : Type 0) → isProp Y → (m1 m2 : TorusMarking Y) → Path (TorusMarking Y) m1 m2
+torusMarkingPropUnique = λ Y pY m1 m2. torusMarkingSetExtend Y (propIsSet Y pY) m1 m2 (pY m1.v m2.v)
+
+torusMarkingSetHtpyExtend : (X Y : Type 0) → isSet Y → (k l : X → Y) → (m : TorusMarking X) → Path Y (k m.v) (l m.v) → Path (TorusMarking Y) (torusMarkingMap X Y k m) (torusMarkingMap X Y l m)
+torusMarkingSetHtpyExtend = λ X Y sY k l m hv. torusMarkingSetExtend Y sY (torusMarkingMap X Y k m) (torusMarkingMap X Y l m) hv
+
+
+-- 9. Acceptance fixtures: named Goal aliases at Type 0 over Type 1 kits, inverse preservation, set/proposition extension, genuine cubes
+Two : Type 0
+Two = Option Unit
+
+unitIsProp : isProp Unit
+unitIsProp = λ x y. pathCompose Unit x unit y (pathInverse Unit unit x (unitPath x)) (unitPath y)
+
+unitIsSet : isSet Unit
+unitIsSet = propIsSet Unit unitIsProp
+
+-- Empty J
+emptyGoal : Type 0
+emptyGoal = MarkedEquiv emptyMarkingKit Two Two unit unit
+
+emptyGoalWitness : emptyGoal
+emptyGoalWitness = idMarkedEquiv emptyMarkingKit Two unit
+
+-- Point J
+pointNone : PointMarking Two
+pointNone = record {v = none}
+
+pointGoal : Type 0
+pointGoal = MarkedEquiv pointMarkingKit Two Two pointNone pointNone
+
+pointGoalWitness : pointGoal
+pointGoalWitness = idMarkedEquiv pointMarkingKit Two pointNone
+
+pointGoalInverse : pointGoal
+pointGoalInverse = markedEquivSymmetric pointMarkingKit Two Two pointNone pointNone pointGoalWitness
+
+-- Edge J (a genuine loop on the auxiliary circle)
+circleEdge : EdgeMarking AuxCircle
+circleEdge = record {v0 = auxBase; v1 = auxBase; e = ⟨i⟩ auxLoop i}
+
+edgeGoal : Type 0
+edgeGoal = MarkedEquiv edgeMarkingKit AuxCircle AuxCircle circleEdge circleEdge
+
+edgeGoalWitness : edgeGoal
+edgeGoalWitness = idMarkedEquiv edgeMarkingKit AuxCircle circleEdge
+
+edgeGoalInverse : edgeGoal
+edgeGoalInverse = markedEquivSymmetric edgeMarkingKit AuxCircle AuxCircle circleEdge circleEdge edgeGoalWitness
+
+-- Square J: bottom and top are the loop, left and right constant
+circleSquare : SquareMarking AuxCircle
+circleSquare = record {v00 = auxBase; v10 = auxBase; v01 = auxBase; v11 = auxBase; eB = ⟨i⟩ auxLoop i; eT = ⟨i⟩ auxLoop i; eL = pathRefl AuxCircle auxBase; eR = pathRefl AuxCircle auxBase; s = ⟨i j⟩ auxLoop i}
+
+squareGoal : Type 0
+squareGoal = MarkedEquiv squareMarkingKit AuxCircle AuxCircle circleSquare circleSquare
+
+squareGoalWitness : squareGoal
+squareGoalWitness = idMarkedEquiv squareMarkingKit AuxCircle circleSquare
+
+squareGoalInverse : squareGoal
+squareGoalInverse = markedEquivSymmetric squareMarkingKit AuxCircle AuxCircle circleSquare circleSquare squareGoalWitness
+
+-- Face with four constant sides, and the torus-shaped square (b,b,a,a) with a the loop and b constant
+unitDisk : DiskMarking Unit
+unitDisk = record {v = unit; s = ⟨i j⟩ unit}
+
+diskGoal : Type 0
+diskGoal = MarkedEquiv diskMarkingKit Unit Unit unitDisk unitDisk
+
+diskGoalWitness : diskGoal
+diskGoalWitness = idMarkedEquiv diskMarkingKit Unit unitDisk
+
+circleTorus : TorusMarking AuxCircle
+circleTorus = record {v = auxBase; a = ⟨i⟩ auxLoop i; b = pathRefl AuxCircle auxBase; s = ⟨i j⟩ auxLoop i}
+
+torusGoal : Type 0
+torusGoal = MarkedEquiv torusMarkingKit AuxCircle AuxCircle circleTorus circleTorus
+
+torusGoalWitness : torusGoal
+torusGoalWitness = idMarkedEquiv torusMarkingKit AuxCircle circleTorus
+
+-- Proposition and set extension: in the proposition Unit every marking of every shape is unique
+unitEdgeUnique : (m1 m2 : EdgeMarking Unit) → Path (EdgeMarking Unit) m1 m2
+unitEdgeUnique = λ m1 m2. edgeMarkingPropUnique Unit unitIsProp m1 m2
+
+unitSquareUnique : (m1 m2 : SquareMarking Unit) → Path (SquareMarking Unit) m1 m2
+unitSquareUnique = λ m1 m2. squareMarkingPropUnique Unit unitIsProp m1 m2
+
+-- Set extension from a vertex homotopy given only at the marked vertices: two maps into the set Unit agree on a marked square
+unitSquareSetHtpy : (k l : AuxCircle → Unit) → Path (SquareMarking Unit) (squareMarkingMap AuxCircle Unit k circleSquare) (squareMarkingMap AuxCircle Unit l circleSquare)
+unitSquareSetHtpy = λ k l. squareMarkingSetHtpyExtend AuxCircle Unit unitIsSet k l circleSquare (unitIsProp (k auxBase) (l auxBase)) (unitIsProp (k auxBase) (l auxBase)) (unitIsProp (k auxBase) (l auxBase)) (unitIsProp (k auxBase) (l auxBase))
+
+-- A genuine moving cube: the spoke homotopy from the constant map at the hub to f, acting on the marked square (edges become squares, the face a cube)
+spokeBase : AuxCircle → SetTrunc Unit
+spokeBase = λ s. setInc unit
+
+spokeHub : AuxCircle → SetTrunc Unit
+spokeHub = λ s. setHub spokeBase
+
+spokeHomotopy : (s : AuxCircle) → Path (SetTrunc Unit) (spokeHub s) (spokeBase s)
+spokeHomotopy = λ s. ⟨i⟩ setSpoke Unit s spokeBase i
+
+spokeEdgeSquare : Path (EdgeMarking (SetTrunc Unit)) (edgeMarkingMap AuxCircle (SetTrunc Unit) spokeHub circleEdge) (edgeMarkingMap AuxCircle (SetTrunc Unit) spokeBase circleEdge)
+spokeEdgeSquare = edgeMarkingHtpy AuxCircle (SetTrunc Unit) spokeHub spokeBase spokeHomotopy circleEdge
+
+spokeCube : Path (SquareMarking (SetTrunc Unit)) (squareMarkingMap AuxCircle (SetTrunc Unit) spokeHub circleSquare) (squareMarkingMap AuxCircle (SetTrunc Unit) spokeBase circleSquare)
+spokeCube = squareMarkingHtpy AuxCircle (SetTrunc Unit) spokeHub spokeBase spokeHomotopy circleSquare
+
+-- Marked inverse in the generic kit at the square marking: the inverse of the identity witness takes the marking back
+squareInverseMarking : Path (SquareMarking AuxCircle) (squareMarkingMap AuxCircle AuxCircle (equivalenceInverse AuxCircle AuxCircle (idMarkedEquiv squareMarkingKit AuxCircle circleSquare).map (idMarkedEquiv squareMarkingKit AuxCircle circleSquare).isEq) circleSquare) circleSquare
+squareInverseMarking = markedEquivInverseMarking squareMarkingKit AuxCircle AuxCircle circleSquare circleSquare (idMarkedEquiv squareMarkingKit AuxCircle circleSquare)

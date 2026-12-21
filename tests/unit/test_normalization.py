@@ -1,7 +1,7 @@
 # BEGIN FUNCTION INDEX
 # tests.unit.test_normalization.test_invalid_internal_syntax(syntax: Syntax) -> None | Undocumented
 # tests.unit.test_normalization.test_forward_references_and_roundtrip() -> None | C1 (forward references, whole-file scope), C8 (one round trip).
-# tests.unit.test_normalization.test_shape_limit_precedes_duplicate_resolution() -> None | Undocumented
+# tests.unit.test_normalization.test_shape_limit_precedes_duplicate_resolution() -> None | Supporting C11 (8000 duplicate points); the exact C11 case is test_c11_*.
 # tests.unit.test_normalization.test_export_limit_precedes_duplicate_resolution() -> None | Undocumented
 # tests.unit.test_normalization.test_invalid(source: bytes) -> None | C2 (partial): no points, duplicate name, undefined endpoint.
 # tests.unit.test_normalization.test_limits(kind: str, count: int, body: str) -> None | Shape and export budgets (support for C11, which stays open until V2).
@@ -18,8 +18,11 @@
 # tests.unit.test_normalization.test_c8_normal_form_is_a_fixed_point(source: str) -> None | C8: render the normal form and repeat twice; bytes and Diagram are fixed after one pass.
 # tests.unit.test_normalization._fuzz_case(rng: random.Random) -> bytes | Undocumented
 # tests.unit.test_normalization.test_c9_ten_thousand_bounded_inputs_give_typed_results() -> None | C9: 10000 seeded arbitrary byte strings through parse and normalize; typed result only.
+# tests.unit.test_normalization.test_c10_cycles_between_edges_are_legal_and_all_edges_are_retained() -> None | C10: one loop, and two oppositely directed edges between distinct points.
+# tests.unit.test_normalization.test_c11_shape_budget_precedes_duplicate_check() -> None | C11: 65 points whose second binding duplicates the first give UNSUPPORTED at bind.
 # END FUNCTION INDEX
 import random
+from typing import Literal, cast
 
 import pytest
 from hypothesis import given, settings
@@ -27,15 +30,17 @@ from hypothesis import strategies as st
 
 from hit_verifier.candidate import parse_candidate
 from hit_verifier.normalization import normalize_presentation, render_normal_form
-from hit_verifier.types import Declaration, Diagram, Failure, Mark, Side, Syntax
+from hit_verifier.types import Declaration, Diagram, Failure, Mark, Side, Syntax, Tag
+
+type Kind = Literal["point", "edge", "square", "export"]
 
 
 @pytest.mark.parametrize(
     "syntax",
     [
-        Syntax("bad", ()),
+        Syntax(cast(Tag, "bad"), ()),
         Syntax("raw", (Declaration("edge", "e", (), 0),)),
-        Syntax("raw", (Declaration("bad", "x", (), 0),)),
+        Syntax("raw", (Declaration(cast(Kind, "bad"), "x", (), 0),)),
     ],
 )
 def test_invalid_internal_syntax(syntax: Syntax) -> None:
@@ -55,6 +60,7 @@ def test_forward_references_and_roundtrip() -> None:
 
 
 def test_shape_limit_precedes_duplicate_resolution() -> None:
+    """Supporting C11 (8000 duplicate points); the exact C11 case is test_c11_*."""
     syntax = parse_candidate(b"hit v1 raw {" + b"point a;" * 8000 + b"}")
     with pytest.raises(Failure) as error:
         normalize_presentation(syntax)
@@ -301,3 +307,29 @@ def test_c9_ten_thousand_bounded_inputs_give_typed_results() -> None:
             assert isinstance(diagram, Diagram)
             outcomes["OK"] = outcomes.get("OK", 0) + 1
     assert outcomes.get("INVALID_SYNTAX", 0) > 0 and outcomes.get("INVALID_TYPE", 0) > 0
+
+
+def test_c10_cycles_between_edges_are_legal_and_all_edges_are_retained() -> None:
+    """C10: one loop, and two oppositely directed edges between distinct points."""
+    loop = _normalize("hit v1 raw { point a; edge l : a -> a; }")
+    assert (loop.points, loop.edges) == (1, ((0, 0),))
+    opposite = _normalize("hit v1 raw { point a; point b; edge f : a -> b; edge g : b -> a; }")
+    assert (opposite.points, opposite.edges) == (2, ((0, 1), (1, 0)))
+    both = _normalize(
+        "hit v1 raw { point a; point b; edge l : a -> a; edge f : a -> b; edge g : b -> a; }"
+    )
+    assert both.edges == ((0, 0), (0, 1), (1, 0))
+
+
+def test_c11_shape_budget_precedes_duplicate_check() -> None:
+    """C11: 65 points whose second binding duplicates the first give UNSUPPORTED at bind."""
+    names = ["p0", "p0", *(f"p{n}" for n in range(2, 65))]
+    assert len(names) == 65
+    source = "hit v1 raw { " + "".join(f"point {n}; " for n in names) + "}"
+    assert _bind_failure(source).args == ("UNSUPPORTED", "bind", "shape_limit")
+    # Control: the same duplicate within the budget is INVALID_TYPE.
+    control = "hit v1 raw { " + "".join(f"point {n}; " for n in names[:64]) + "}"
+    assert _bind_failure(control).args[:2] == ("INVALID_TYPE", "bind")
+    # Edge and square budgets also precede an undefined reference in the same file.
+    edges = "point a; " + "".join(f"edge e{n} : a -> missing; " for n in range(129))
+    assert _bind_failure(f"hit v1 raw {{ {edges} }}").args == ("UNSUPPORTED", "bind", "shape_limit")
