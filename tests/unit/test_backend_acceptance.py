@@ -14,11 +14,12 @@
 # tests.unit.test_backend_acceptance._run_preflight.<locals>.fake_open(path: Any, mode: str='r', *args: Any, **kwargs: Any) -> Any | Undocumented
 # tests.unit.test_backend_acceptance.test_e15_preflight_script_requires_vmrss_in_first_4096_bytes(monkeypatch: pytest.MonkeyPatch) -> None | E15 (script half): an unparseable VmRSS exits 125 before the checker exec.
 # tests.unit.test_backend_acceptance.test_supervisor_refuses_non_posix_hosts() -> None | Supervisor primitive fails closed off POSIX instead of running unsupervised.
+# tests.unit.test_backend_acceptance.test_e5_e13_capture_classification(monkeypatch: pytest.MonkeyPatch) -> None | Stops are attributed only to unambiguous causes; only the checker's own lines count.
 # END FUNCTION INDEX
 """Host-independent acceptance assertions for docs/test-plans/backend.md (E1-E11, E15 script half).
 
 Everything here runs without a checker binary, Linux, or confinement. Assertions that need those
-live in test_linux_runner_provisioned.py as explicit skips; a skip is never a pass.
+live in test_linux_runner_provisioned.py and skip on unprovisioned hosts; a skip is never a pass.
 """
 
 import builtins
@@ -30,7 +31,7 @@ from typing import Any
 
 import pytest
 
-from hit_verifier import linux_runner, supervisor
+from hit_verifier import backend, linux_runner, supervisor
 from hit_verifier.backend import execute_core, read_manifest
 from hit_verifier.orchestrator import _require_successful_execution  # pyright: ignore[reportPrivateUsage]
 from hit_verifier.types import Execution, Failure, Job, Limits, Profile
@@ -128,7 +129,7 @@ def test_e4_incomplete_evidence_is_internal_error() -> None:
 def test_e5_stop_classes_map_to_distinct_statuses() -> None:
     """E5 (host-independent half): step stop, wall stop, memory stop, silent signal.
 
-    Attestation that a memory stop was a job-local cgroup OOM kill needs Linux and is skipped in
+    Attestation that a memory stop was a job-local cgroup OOM kill needs Linux; see
     test_linux_runner_provisioned.py.
     """
     expected = {
@@ -213,7 +214,7 @@ def test_e15_preflight_script_requires_vmrss_in_first_4096_bytes(
 ) -> None:
     """E15 (script half): an unparseable VmRSS exits 125 before the checker exec.
 
-    Visibility of VmRSS inside the real worker namespace needs Linux; see the skipped test.
+    Visibility of VmRSS inside the real worker namespace needs Linux; see the provisioned test.
     """
     padding = b"Name:\tx\n" + b"Pad:\t" + b"x" * 4100 + b"\n"
     bad = {
@@ -239,3 +240,32 @@ def test_supervisor_refuses_non_posix_hosts() -> None:
     """Supervisor primitive fails closed off POSIX instead of running unsupervised."""
     with pytest.raises(ValueError, match="invalid supervisor configuration"):
         supervisor.capture_process(["x"], ".", {}, 2**62, 1)
+
+
+def test_e5_e13_capture_classification(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Stops are attributed only to unambiguous causes; only the checker's own lines count."""
+    memory = (
+        b"antt-core: stopped: the process holds over 4096 MiB; "
+        b"raise the limit with --process-memory SIZE\n"
+    )
+    steps = b"antt-core: x: ResourceLimit: stopped at the step limit (10000000 steps a task)\n"
+    cases = (
+        (("exit", 0, b"", 0), ("exit", 0)),
+        (("exit", 3, memory, 0), ("memory", 3)),
+        (("exit", 3, steps, 0), ("steps", 3)),
+        (("exit", 3, b"antt-core: out of memory\n", 0), ("exit", 3)),
+        (("exit", 3, memory + b"more\n", 0), ("exit", 3)),
+        (("exit", 1, steps, 0), ("exit", 1)),
+        (("exit", 137, b"", 0), ("signal", -9)),
+        (("exit", -9, b"", 0), ("signal", -9)),
+        (("exit", 137, b"", 1), ("memory", -9)),
+        (("exit", 137, b"", 2), ("signal", 137)),
+        (("exit", -9, b"", 1), ("signal", -9)),
+        (("exit", 0, b"", 1), ("signal", 0)),
+        (("wall", -9, b"", 0), ("wall", -9)),
+        (("wall", -9, b"", 1), ("signal", -9)),
+        (("output", -9, b"", 0), ("output", -9)),
+    )
+    for (stop, code, stderr, kills), expected in cases:
+        capture = supervisor.Capture(stop, code, b"", stderr, True, kills)  # type: ignore[arg-type]
+        assert backend._classify(capture) == expected, (stop, code, kills)  # pyright: ignore[reportPrivateUsage]

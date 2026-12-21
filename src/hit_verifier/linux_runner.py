@@ -4,9 +4,9 @@
 # hit_verifier.linux_runner._cleanup_group(group: Path) -> None | Kill the worker tree and wait at most two seconds for it to empty.
 # hit_verifier.linux_runner.run_isolated(binary: Path, source: bytes, selector: str, cgroup_parent: Path, deadline_ns: int, stream_limit: int) -> Capture | Run a candidate in provisioned Linux isolation; not a release authorization.
 # END FUNCTION INDEX
-"""Unqualified Linux cgroup and bubblewrap runner prototype.
+"""Linux cgroup and bubblewrap runner, not yet qualified (gate V1).
 
-Not connected to verifier execution. See docs/design/backend.md before use.
+Its installed copy is the runner named by the deployment manifest. See docs/design/backend.md.
 """
 
 import ctypes
@@ -14,10 +14,17 @@ import os
 import shutil
 import sys
 import tempfile
+from dataclasses import replace
 from pathlib import Path
 from time import monotonic, sleep
 
 from .supervisor import Capture, capture_process
+
+# Written by the preflight right before the checker exec, so that a failed setup is never
+# mistaken for a checker answer. It is removed from the captured stderr.
+_LAUNCH_MARKER = b"hit-verifier: launch\n"
+# Production value from contracts/protocol.md. Only tests replace it.
+_WORKER_MEMORY_BYTES = 6 * 1024**3
 
 _PREFLIGHT = """import os, re, sys
 with open('/proc/self/status', 'rb') as f:
@@ -25,6 +32,7 @@ with open('/proc/self/status', 'rb') as f:
 match = re.search(rb'^VmRSS:\\s*([1-9][0-9]*)\\s+kB\\s*$', status, re.M)
 if match is None:
     sys.exit(125)
+os.write(2, b'hit-verifier: launch\\n')
 os.execv('/checker', ['/checker', '--kernel', 'both', '-j', '1', '--step-limit', '10000000', '--process-memory', '4GiB', '--show', sys.argv[1], '/Input.core.antt'])
 """
 
@@ -77,7 +85,8 @@ def run_isolated(
     """Run a candidate in provisioned Linux isolation; not a release authorization.
 
     The caller must authenticate all files and independently qualify the runtime.
-    Setup and cleanup errors propagate; this function does not classify OOM events.
+    Setup and cleanup errors propagate. The result reports whether the checker was launched
+    and the OOM kill count of this run's own cgroup; the caller attributes causes.
     """
     if sys.platform != "linux" or selector not in ("Anchor", "Claim"):
         raise ValueError("unsupported runner configuration")
@@ -93,14 +102,13 @@ def run_isolated(
         raise ValueError("invalid checker path")
     group = Path(tempfile.mkdtemp(prefix="hit-", dir=cgroup_parent))
     try:
-        _write_control(group / "memory.max", str(6 * 1024**3))
+        _write_control(group / "memory.max", str(_WORKER_MEMORY_BYTES))
         _write_control(group / "memory.swap.max", "0")
         _write_control(group / "pids.max", "32")
         if not (group / "cgroup.kill").exists():
             raise RuntimeError("cgroup.kill unavailable")
         with tempfile.TemporaryDirectory(prefix="hit-input-") as scratch:
             scratch_path = Path(scratch)
-            scratch_path.chmod(0o755)
             input_path = scratch_path / "Input.core.antt"
             input_path.write_bytes(source)
             input_path.chmod(0o444)
@@ -108,6 +116,8 @@ def run_isolated(
                 bubblewrap,
                 "--die-with-parent",
                 "--unshare-all",
+                # The checker is PID 1: no in-sandbox reaper, so an OOM victim is unambiguous.
+                "--as-pid-1",
                 "--new-session",
                 "--uid",
                 "65534",
@@ -149,12 +159,23 @@ def run_isolated(
                 "open(sys.argv[1]+'/cgroup.procs','w').write(str(os.getpid())); "
                 "os.execv(sys.argv[2],sys.argv[2:])"
             )
-            return capture_process(
+            captured = capture_process(
                 [sys.executable, "-c", join, str(group), *command],
                 scratch,
                 {"PATH": "/usr/bin:/bin", "LANG": "C.UTF-8", "LC_ALL": "C.UTF-8"},
                 deadline_ns,
-                stream_limit,
+                stream_limit + len(_LAUNCH_MARKER),
+            )
+            events = (group / "memory.events").read_text(encoding="ascii").split()
+            stderr = captured.stderr.removeprefix(_LAUNCH_MARKER)
+            over = len(captured.stdout) > stream_limit or len(stderr) > stream_limit
+            return replace(
+                captured,
+                stop="output" if over else captured.stop,
+                stdout=captured.stdout[:stream_limit],
+                stderr=stderr[:stream_limit],
+                launched=captured.stderr.startswith(_LAUNCH_MARKER),
+                oom_kills=int(events[events.index("oom_kill") + 1]),
             )
     finally:
         _cleanup_group(group)

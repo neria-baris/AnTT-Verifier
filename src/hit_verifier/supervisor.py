@@ -14,10 +14,13 @@ from typing import Literal
 
 @dataclass(frozen=True, slots=True)
 class Capture:
-    stop: Literal["exit", "wall", "output"]
+    stop: Literal["exit", "wall", "output", "spawn"]
     code: int | None
     stdout: bytes
     stderr: bytes
+    # Filled in by the isolation runner; plain process capture cannot know either.
+    launched: bool = False
+    oom_kills: int = 0
 
 
 def capture_process(
@@ -32,16 +35,19 @@ def capture_process(
         raise ValueError("invalid supervisor configuration")
     if monotonic_ns() >= deadline_ns:
         return Capture("wall", None, b"", b"")
-    process = subprocess.Popen(
-        argv,
-        cwd=cwd,
-        env=env,
-        stdin=subprocess.DEVNULL,
-        stdout=subprocess.PIPE,
-        stderr=subprocess.PIPE,
-        close_fds=True,
-        start_new_session=True,
-    )
+    try:
+        process = subprocess.Popen(
+            argv,
+            cwd=cwd,
+            env=env,
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            close_fds=True,
+            start_new_session=True,
+        )
+    except OSError:
+        return Capture("spawn", None, b"", b"")
     assert process.stdout is not None and process.stderr is not None
     buffers = [bytearray(), bytearray()]
     stop: Literal["exit", "wall", "output"] = "exit"
