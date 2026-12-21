@@ -1,0 +1,61 @@
+kernel: new
+kernel: proved
+checked: 495 items
+native extensions enabled: none; items that took an answer from native code: 0
+
+data Unit : Type 0 where
+  unit : Unit
+
+CMarks : Unit
+CMarks = unit
+
+data CRaw : Type 0 where
+  CP0 : CRaw
+  CP1 : CRaw
+  CE0 : (i : 𝕀) → CRaw [i = 0 ↦ CP0 | i = 1 ↦ CP1]
+
+data PropTrunc (A : Type 0) : Type 0 where
+  propInc : A → PropTrunc A
+  propSquash : (x : PropTrunc A) → (y : PropTrunc A) → (i : 𝕀) → PropTrunc A [i = 0 ↦ x | i = 1 ↦ y]
+
+Trunc : Type 0 → Type 0
+Trunc = λ A. PropTrunc A
+
+CObj : Type 0
+CObj = Trunc CRaw
+
+RMarks : Unit
+RMarks = unit
+
+data RRaw : Type 0 where
+  RP0 : RRaw
+  RP1 : RRaw
+
+RObj : Type 0
+RObj = Trunc RRaw
+
+record Fiber (A : Type 0) (B : Type 0) (f : A → B) (y : B) : Type 0 where
+  preimage : A
+  witness : Path B (f preimage) y
+
+record IsContr (A : Type 0) : Type 0 where
+  center : A
+  contract : (x : A) → Path A center x
+
+record IsEquiv (A : Type 0) (B : Type 0) (f : A → B) : Type 0 where
+  fiberContractible : (y : B) → IsContr (Fiber A B f y)
+
+markPost : (A : Type 0) → (B : Type 0) → (A → B) → Unit → Unit
+markPost = λ A B f a. unit
+
+record Witness (A : Type 0) (B : Type 0) (a : Unit) (b : Unit) : Type 0 where
+  f : A → B
+  q : IsEquiv A B f
+  h : Path Unit (markPost A B f a) b
+
+Goal : Type 0
+Goal = Witness RObj CObj RMarks CMarks
+
+Anchor : Goal → Goal
+-- it rests on 15 other items; items that took an answer from native code: 0; axioms: none
+passed

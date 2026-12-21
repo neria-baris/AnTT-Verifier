@@ -122,11 +122,16 @@ def _printer_form(block: str) -> str:
         block = block.replace("  propInc    :", "  propInc :").replace(
             "(x y : Trunc A) →", "(x : Trunc A) → (y : Trunc A) →"
         )
+    if block.startswith("data PropTrunc (A : Type 0) : Type 0 where\n"):
+        block = block.replace("  propInc    :", "  propInc :").replace(
+            "(x y : PropTrunc A) →", "(x : PropTrunc A) → (y : PropTrunc A) →"
+        )
     return (
         block.replace("(i : 𝕀) (j : 𝕀) →", "(i : 𝕀) → (j : 𝕀) →")
         .replace("(A B : Type 0) →", "(A : Type 0) → (B : Type 0) →")
         .replace("  setInc   :", "  setInc :")
         .replace("  hub   :", "  hub :")
+        .replace("  setHub   :", "  setHub :")
     )
 
 

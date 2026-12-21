@@ -48,8 +48,8 @@ def test_components_and_first_conflict() -> None:
     assert result is not None and result.polarity == "negative"
     assert result.classes == ((0, 0, 0, 1), (0, 1))
     assert result.conflict == ("x", "y")
-    with pytest.raises(Failure, match="missing_checked_template"):
-        propose_certificate(problem(a, b))
+    proposal = propose_certificate(problem(a, b))
+    assert proposal is not None and proposal.polarity == "negative"
 
 
 def test_finite_exhaustive_against_enumerated_bijections() -> None:
@@ -210,7 +210,7 @@ def test_singleton_mixed_tags_returns_proposal() -> None:
         right = Diagram(b, 1, (), (), (Mark("x", 0, 0),))
         proposal = propose_certificate(problem(left, right))
         assert proposal is not None and proposal.recipe == "singleton"
-        assert b"inverseToEquiv" in proposal.body
+        assert b"propPairEquiv" in proposal.body
 
 
 def test_unmarked_prop_finite_proposal() -> None:
@@ -218,7 +218,7 @@ def test_unmarked_prop_finite_proposal() -> None:
     b = Diagram("prop", 2, ((0, 1),), (), ())
     proposal = propose_certificate(problem(a, b))
     assert proposal is not None and proposal.recipe == "finite"
-    assert b"truncIsProp" in proposal.body
+    assert b"propTruncIsProp" in proposal.body
 
 
 def test_separation_guards_and_precedence() -> None:
@@ -235,12 +235,8 @@ def test_separation_guards_and_precedence() -> None:
     ):
         selected = select_recipe(problem(a, b))
         assert selected is not None and (selected.recipe, selected.polarity) == (recipe, "negative")
-        if recipe == "circle-sphere":
-            with pytest.raises(Failure, match="missing_checked_template"):
-                propose_certificate(problem(a, b))
-        else:
-            proposal = propose_certificate(problem(a, b))
-            assert proposal is not None and proposal.polarity == "negative"
+        proposal = propose_certificate(problem(a, b))
+        assert proposal is not None and proposal.polarity == "negative"
     marks = (Mark("x", 0, 0), Mark("u", 1, 0), Mark("v", 1, 1))
     square = ((Side("edge", 1), Side("edge", 1), Side("edge", 0), Side("edge", 0)),)
     torus = Diagram("raw", 1, ((0, 0), (0, 0)), square, marks)
@@ -269,4 +265,4 @@ def test_set_prop_finite_cardinality_proposal_both_directions() -> None:
             "finite",
             "negative",
         )
-        assert b"noInjectionIntoProp" in proposal.body
+        assert b"equivalenceInjective" in proposal.body

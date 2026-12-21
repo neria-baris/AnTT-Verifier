@@ -4,6 +4,7 @@
 # tests.unit.test_semantics.test_synthetic_claim_receipts(polarity: str) -> None | Exercise the audit logic; synthetic receipts do not prove kernel acceptance.
 # tests.unit.test_semantics.test_measured_paired_receipts(case: str) -> None | Undocumented
 # tests.unit.test_semantics.test_measured_reflection_anchor(case: str, items: int) -> None | Undocumented
+# tests.unit.test_semantics.test_release_library_reflection_anchor(case: str, old: bytes, new: bytes) -> None | Checker output over the proved library is read exactly; one changed type is refused.
 # END FUNCTION INDEX
 from dataclasses import replace
 from hashlib import sha256
@@ -28,6 +29,7 @@ from hit_verifier.types import (
     Proposal,
     Specification,
 )
+from scripts.build_release_library import build_release_library
 
 
 def test_anchor_receipt_and_provenance_fail_closed() -> None:
@@ -214,3 +216,28 @@ def test_measured_reflection_anchor(case: str, items: int) -> None:
         bad = stdout.replace(old, new, 1)
         with pytest.raises(Failure):
             audit_anchor(goal, profile, replace(execution, stdout=bad))
+
+
+@pytest.mark.parametrize(
+    ("case", "old", "new"),
+    [
+        ("R09", b"  setHub : (AuxCircle", b"  setHub : (Unit"),
+        ("R20", b"(x : PropTrunc A)", b"(x : A)"),
+    ],
+)
+def test_release_library_reflection_anchor(case: str, old: bytes, new: bytes) -> None:
+    """Checker output over the proved library is read exactly; one changed type is refused."""
+    root = Path(__file__).parents[1]
+    library = build_release_library()
+    spec = load_specification((root / f"reference/fixtures/{case}.spec.json").read_bytes())
+    candidate = normalize_presentation(
+        parse_candidate((root / f"reference/fixtures/{case}.candidate.hit").read_bytes())
+    )
+    profile = Profile("v", "a", sha256(library).hexdigest(), "c", "d", Limits(1, 1, 1, 4194304))
+    goal = build_goal(bind_public_interface(spec, candidate), library, profile)
+    stdout = (root / f"fixtures/release/{case}-anchor.stdout").read_bytes()
+    execution = Execution(assemble_job(goal, None), profile, "exit", 0, stdout, b"", 0)
+    assert audit_anchor(goal, profile, execution).conclusion == "Goal → Goal"
+    assert old in stdout
+    with pytest.raises(Failure, match="structural_reader_rejected"):
+        audit_anchor(goal, profile, replace(execution, stdout=stdout.replace(old, new, 1)))
