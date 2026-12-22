@@ -2,6 +2,8 @@
 # tests.end_to_end.test_training_runtime.reward() -> Iterator[HitReward] | Undocumented
 # tests.end_to_end.test_training_runtime._block(candidate: str) -> str | Undocumented
 # tests.end_to_end.test_training_runtime.test_tb1_reference_cases_score_as_signed(reward: HitReward) -> None | Undocumented
+# tests.end_to_end.test_training_runtime.test_an_answer_is_scored_against_its_own_question(reward: HitReward) -> None | Undocumented
+# tests.end_to_end.test_training_runtime.test_tb2_workers_are_confined_apart_from_the_trainer(reward: HitReward) -> None | Undocumented
 # tests.end_to_end.test_training_runtime.test_tb3_trl_gives_undecided_answers_no_advantage(reward: HitReward, tmp_path: Path) -> None | Undocumented
 # tests.end_to_end.test_training_runtime.test_tb3_trl_gives_undecided_answers_no_advantage.<locals>.fixed_answers(completions: list[str], hit_spec: list[str], **extra: Any) -> Any | The tiny random model cannot write answers, so its text is replaced.
 # tests.end_to_end.test_training_runtime.test_tb3_trl_gives_undecided_answers_no_advantage.<locals>.Recorder._generate_and_score_completions(self, inputs: Any) -> Any | Undocumented
@@ -58,6 +60,25 @@ def test_tb1_reference_cases_score_as_signed(reward: HitReward) -> None:
     assert dict(zip(cases, reward(answers, specs), strict=True)) == dict(
         zip(cases, expected, strict=True)
     )
+
+
+def test_an_answer_is_scored_against_its_own_question(reward: HitReward) -> None:
+    rows = {"edges": [], "squares": [], "marks": []}
+    one, two = (
+        json.dumps({"v": 1, "mode": "equivalence", "tag": "set", "points": points, **rows})
+        for points in (["o"], ["o", "t"])
+    )
+    first, second = _block("hit v1 set { point p; }"), _block("hit v1 set { point p; point q; }")
+    assert reward([first, second, first, second], [one, one, two, two]) == [1.0, 0.0, 0.0, 1.0]
+
+
+def test_tb2_workers_are_confined_apart_from_the_trainer(reward: HitReward) -> None:
+    trainer = Path("/proc/self/cgroup").read_text()
+    for worker in reward._workers:  # pyright: ignore[reportPrivateUsage]
+        assert worker._process is not None  # pyright: ignore[reportPrivateUsage]
+        pid = worker._process.pid  # pyright: ignore[reportPrivateUsage]
+        assert Path(f"/proc/{pid}/cgroup").read_text() != trainer
+        assert Path(f"/proc/{pid}/stat").read_text().rsplit(")", 1)[1].split()[3] == str(pid)
 
 
 def test_tb3_trl_gives_undecided_answers_no_advantage(reward: HitReward, tmp_path: Path) -> None:
@@ -118,3 +139,7 @@ def test_tb3_trl_gives_undecided_answers_no_advantage(reward: HitReward, tmp_pat
     assert advantages[undecided] == [0.0] * 4
     logged = {key: value for entry in trainer.state.log_history for key, value in entry.items()}
     assert (logged["hit/set/contrast"], logged["hit/raw/contrast"]) == (1.0, 0.0)
+    # Beside a second reward function TRL would count None as 0.
+    trainer.reward_funcs.append(fixed_answers)
+    with pytest.raises(RuntimeError, match="another reward function"):
+        reward([], [], trainer._log_metric)

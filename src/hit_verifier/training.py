@@ -1,17 +1,16 @@
 # BEGIN FUNCTION INDEX
 # hit_verifier.training.extract_candidate(completion: Completion) -> bytes | None | Return the content of the only fenced block of the answer, or None.
+# hit_verifier.training._request(spec: bytes, candidate: bytes) -> list[str] | Undocumented
 # hit_verifier.training._Worker.__init__(self, profile: Profile, library: bytes) -> None | Undocumented
-# hit_verifier.training._Worker._start(self) -> subprocess.Popen[bytes] | Undocumented
-# hit_verifier.training._Worker._send(process: subprocess.Popen[bytes], message: object) -> None | Undocumented
-# hit_verifier.training._Worker.ask(self, spec: bytes, candidate: bytes) -> Outcome | Verify one pair. A lost worker is INTERNAL_ERROR, never a score.
+# hit_verifier.training._Worker.start(self) -> None | Start the process; raise unless it decides a known right and a known wrong pair.
+# hit_verifier.training._Worker.ask(self, spec: bytes, candidate: bytes) -> Outcome | Verify one pair. A fault gives no score, and raises if a new process fails its check.
+# hit_verifier.training._Worker._exchange(self, *messages: object) -> Outcome | Send the messages and read one reply; a lost process is INTERNAL_ERROR.
 # hit_verifier.training._Worker.close(self) -> None | Undocumented
 # hit_verifier.training.HitReward.__init__(self, profile: Profile, library: bytes, workers: int=4) -> None | Start the workers; raise unless each decides a known right and a known wrong pair.
-# hit_verifier.training.HitReward._check(worker: _Worker) -> list[Outcome] | Undocumented
 # hit_verifier.training.HitReward._ask(self, request: tuple[bytes, bytes]) -> Outcome | Undocumented
 # hit_verifier.training.HitReward.__call__(self, completions: Sequence[Completion], hit_spec: Sequence[str], log_metric: Callable[[str, float], None] | None=None, **_: object) -> list[float | None] | Verify every completion afresh against its own question; keep the input order.
 # hit_verifier.training.HitReward.close(self) -> None | Stop every worker. They also stop by themselves when this process ends.
 # hit_verifier.training.summarize(requests: Sequence[tuple[bytes, bytes | None]], results: Sequence[Outcome]) -> dict[str, float] | Return rates per tag, counting each distinct answer to a question once.
-# hit_verifier.training._tag(spec: bytes) -> str | Name the question's tag for reporting; a broken question is reported as such.
 # hit_verifier.training._require_masking_trl() -> None | Refuse TRL before 1.6: it turns None from the only reward function into reward 0.
 # hit_verifier.training.score(spec: bytes, candidate: bytes, library: bytes, profile: Profile) -> Outcome | Verify one pair in this process and apply the training policy to its result.
 # hit_verifier.training._serve() -> None | Answer requests from standard input until it closes.
@@ -25,24 +24,26 @@ import subprocess
 import sys
 from base64 import b64decode, b64encode
 from collections import Counter, defaultdict
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Sequence
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import asdict, dataclass
 from importlib.metadata import PackageNotFoundError, version
 from pathlib import Path
 from queue import SimpleQueue
 from threading import Timer
-from typing import Any, cast
+from typing import Any
 
 from .orchestrator import verify
 from .reward import project_reward
-from .types import Limits, Profile
+from .specification import load_specification
+from .types import Failure, Limits, Profile
 
 type Completion = str | list[dict[str, Any]]
 
 _WORKER_COMMAND = (
     *("systemd-run", "--user", "--scope", "-q", "-p", "MemoryMax=2G", "--"),
-    *(sys.executable, "-m", "hit_verifier.training"),
+    # -P: the working directory must not supply another hit_verifier.
+    *(sys.executable, "-P", "-m", "hit_verifier.training"),
 )
 # verify() stops itself after 60 s; a worker silent for longer is lost.
 _REPLY_SECONDS = 90
@@ -73,6 +74,7 @@ class Outcome:
 
 
 _NO_ANSWER = Outcome("NO_ANSWER", "parse", "no_single_block", 0)
+_LOST = Outcome("INTERNAL_ERROR", "spec", "worker_lost", None)
 
 
 def extract_candidate(completion: Completion) -> bytes | None:
@@ -80,56 +82,71 @@ def extract_candidate(completion: Completion) -> bytes | None:
     text = completion if isinstance(completion, str) else completion[-1]["content"]
     if not isinstance(text, str):
         raise TypeError("a completion must be text")
-    answer = _ANSWER.search(text)
-    if answer is None or len(_FENCE.findall(text)) != 2:
+    text = text.replace("\r\n", "\n")
+    # Counting first keeps the search linear on text full of fences.
+    if len(_FENCE.findall(text)) != 2 or (answer := _ANSWER.search(text)) is None:
         return None
     return answer[1].encode("utf-8", "surrogatepass")
 
 
+def _request(spec: bytes, candidate: bytes) -> list[str]:
+    return [b64encode(spec).decode(), b64encode(candidate).decode()]
+
+
 class _Worker:
-    """One confined verification process. A lost process is replaced on its next request."""
+    """One confined verification process, checked at every start and replaced after a fault."""
 
     def __init__(self, profile: Profile, library: bytes) -> None:
         self._hello = {"profile": asdict(profile), "library": b64encode(library).decode()}
         self._process: subprocess.Popen[bytes] | None = None
 
-    def _start(self) -> subprocess.Popen[bytes]:
+    def start(self) -> None:
+        """Start the process; raise unless it decides a known right and a known wrong pair."""
         environment = dict(os.environ, PYTHONPATH=str(Path(__file__).parents[1]))
         if sys.platform == "linux":
             environment.setdefault("XDG_RUNTIME_DIR", f"/run/user/{os.getuid()}")
-        process = subprocess.Popen(
+        self._process = subprocess.Popen(
             _WORKER_COMMAND,
             stdin=subprocess.PIPE,
             stdout=subprocess.PIPE,
             env=environment,
             start_new_session=True,  # an interrupt meant for the trainer must not reach it
         )
-        self._process = process
-        self._send(process, self._hello)
-        return process
-
-    @staticmethod
-    def _send(process: subprocess.Popen[bytes], message: object) -> None:
-        assert process.stdin is not None
-        process.stdin.write(json.dumps(message).encode() + b"\n")
-        process.stdin.flush()
+        first, *others = _CHECKS
+        answers = [self._exchange(self._hello, _request(_CHECK_SPEC, first))]
+        answers += [self._exchange(_request(_CHECK_SPEC, other)) for other in others]
+        if [answer.score for answer in answers] != list(_CHECKS.values()):
+            self.close()
+            raise RuntimeError(f"the verifier is not working: {answers}")
 
     def ask(self, spec: bytes, candidate: bytes) -> Outcome:
-        """Verify one pair. A lost worker is INTERNAL_ERROR, never a score."""
-        timer: Timer | None = None
+        """Verify one pair. A fault gives no score, and raises if a new process fails its check."""
+        if self._process is None:
+            self.start()
+        outcome = self._exchange(_request(spec, candidate))
+        if outcome.status == "INTERNAL_ERROR":
+            self.close()
+            self.start()
+        return outcome
+
+    def _exchange(self, *messages: object) -> Outcome:
+        """Send the messages and read one reply; a lost process is INTERNAL_ERROR."""
+        process = self._process
+        if process is None:
+            return _LOST
+        assert process.stdin is not None and process.stdout is not None
+        timer = Timer(_REPLY_SECONDS, process.kill)
+        timer.start()
         try:
-            process = self._process or self._start()
-            timer = Timer(_REPLY_SECONDS, process.kill)
-            timer.start()
-            self._send(process, [b64encode(spec).decode(), b64encode(candidate).decode()])
-            assert process.stdout is not None
+            for message in messages:
+                process.stdin.write(json.dumps(message).encode() + b"\n")
+            process.stdin.flush()
             return Outcome(*json.loads(process.stdout.readline()))
         except (OSError, ValueError):
             self.close()
-            return Outcome("INTERNAL_ERROR", "spec", "worker_lost", None)
+            return _LOST
         finally:
-            if timer is not None:
-                timer.cancel()
+            timer.cancel()
 
     def close(self) -> None:
         process, self._process = self._process, None
@@ -141,7 +158,11 @@ class _Worker:
 
 
 class HitReward:
-    """A TRL reward function: one score per completion, None where nothing was decided."""
+    """A TRL reward function: one score per completion, None where nothing was decided.
+
+    It must be the only reward function of its trainer. TRL masks a completion only when every
+    reward function returned None; beside any other one, None counts as 0.
+    """
 
     def __init__(self, profile: Profile, library: bytes, workers: int = 4) -> None:
         """Start the workers; raise unless each decides a known right and a known wrong pair."""
@@ -153,16 +174,10 @@ class HitReward:
         for worker in self._workers:
             self._idle.put(worker)
         try:
-            for answers in self._pool.map(self._check, self._workers):
-                if [answer.score for answer in answers] != list(_CHECKS.values()):
-                    raise RuntimeError(f"the verifier is not working: {answers}")
+            list(self._pool.map(_Worker.start, self._workers))
         except BaseException:
             self.close()
             raise
-
-    @staticmethod
-    def _check(worker: _Worker) -> list[Outcome]:
-        return [worker.ask(_CHECK_SPEC, candidate) for candidate in _CHECKS]
 
     def _ask(self, request: tuple[bytes, bytes]) -> Outcome:
         worker = self._idle.get()
@@ -179,6 +194,15 @@ class HitReward:
         **_: object,
     ) -> list[float | None]:
         """Verify every completion afresh against its own question; keep the input order."""
+        # TRL passes a bound method of the trainer, the only way to see the other functions.
+        trainer = getattr(log_metric, "__self__", None)
+        if len(getattr(trainer, "reward_funcs", ())) > 1:
+            raise RuntimeError("beside another reward function TRL scores undecided answers as 0")
+        for spec in set(hit_spec):
+            try:
+                load_specification(spec.encode())
+            except Failure as error:
+                raise ValueError(f"broken question: {error}: {spec}") from error
         requests = [
             (spec.encode(), extract_candidate(completion))
             for spec, completion in zip(hit_spec, completions, strict=True)
@@ -188,11 +212,6 @@ class HitReward:
         outcomes: dict[tuple[bytes, bytes | None], Outcome] = dict(
             zip(distinct, self._pool.map(self._ask, distinct), strict=True)
         )
-        for outcome in outcomes.values():
-            if outcome.phase == "spec" and outcome.status not in ("TIMEOUT", "INTERNAL_ERROR"):
-                raise ValueError(f"broken question: {outcome}")
-        if outcomes and all(o.status == "INTERNAL_ERROR" for o in outcomes.values()):
-            raise RuntimeError(f"no request could be verified: {next(iter(outcomes.values()))}")
         results = [outcomes.get(request, _NO_ANSWER) for request in requests]
         if log_metric is not None:
             for name, value in summarize(requests, results).items():
@@ -217,7 +236,7 @@ def summarize(
     """
     by_tag: dict[str, dict[tuple[bytes, bytes | None], Outcome]] = defaultdict(dict)
     for request, result in zip(requests, results, strict=True):
-        by_tag[_tag(request[0])][request] = result
+        by_tag[json.loads(request[0])["tag"]][request] = result
     rates: dict[str, float] = {}
     for tag, answers in by_tag.items():
         counts = Counter(outcome.status for outcome in answers.values())
@@ -232,15 +251,6 @@ def summarize(
         for status, count in counts.items():
             rates[f"hit/{tag}/{status.lower()}"] = count / len(answers)
     return rates
-
-
-def _tag(spec: bytes) -> str:
-    """Name the question's tag for reporting; a broken question is reported as such."""
-    try:
-        tag = cast(Mapping[str, object], json.loads(spec))["tag"]
-    except (ValueError, KeyError, TypeError):
-        return "broken"
-    return tag if tag in ("raw", "prop", "set") else "broken"  # type: ignore[return-value]
 
 
 def _require_masking_trl() -> None:

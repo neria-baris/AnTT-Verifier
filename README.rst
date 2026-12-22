@@ -15,7 +15,8 @@ independent comparison with Agda is not done yet.
 
 Training: ``hit_verifier.training.HitReward`` is a reward function for the TRL
 ``GRPOTrainer`` (1.6 or later). It verifies every answer afresh and returns
-``None`` where nothing was decided. No model has been trained with it yet.
+``None`` where nothing was decided. It must be the only reward function of its
+trainer. No model has been trained with it yet.
 
 What it checks
 --------------
