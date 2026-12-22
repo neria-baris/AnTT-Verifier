@@ -12,6 +12,10 @@
 # tests.unit.test_orchestrator.test_bad_receipts_stop_at_their_own_phase(monkeypatch: pytest.MonkeyPatch) -> None | Undocumented
 # tests.unit.test_orchestrator.test_deadline_during_the_audit_discards_the_evidence(monkeypatch: pytest.MonkeyPatch) -> None | Undocumented
 # tests.unit.test_orchestrator.test_deadline_during_the_audit_discards_the_evidence.<locals>.slow_audit(*arguments: object) -> object | Undocumented
+# tests.unit.test_orchestrator.test_h8_h12_fault_in_any_trusted_stage_is_internal(monkeypatch: pytest.MonkeyPatch, stage: str, phase: str, launches: int, fault: Exception) -> None | Undocumented
+# tests.unit.test_orchestrator.test_h8_h12_fault_in_any_trusted_stage_is_internal.<locals>.fail(*_: object) -> None | Undocumented
+# tests.unit.test_orchestrator.test_h10_h12_checker_stop_is_never_a_verdict_and_replay_is_fresh(monkeypatch: pytest.MonkeyPatch, selector: str, stop: str, code: int | None, status: str) -> None | Undocumented
+# tests.unit.test_orchestrator.test_h13_oversized_proof_is_unknown_without_a_claim_run(monkeypatch: pytest.MonkeyPatch) -> None | Undocumented
 # END FUNCTION INDEX
 """Independent frontend phase and replay tests for the driver."""
 
@@ -25,7 +29,7 @@ from hit_verifier import orchestrator
 from hit_verifier.obligations import build_goal
 from hit_verifier.orchestrator import replay, verify
 from hit_verifier.reward import project_reward
-from hit_verifier.types import Event, Execution, Failure, Job, Limits, Profile, Result
+from hit_verifier.types import Event, Execution, Failure, Job, Limits, Profile, Proposal, Result
 from scripts.build_release_library import build_release_library
 from tests.unit.proof_cases import fixture
 
@@ -211,3 +215,65 @@ def test_deadline_during_the_audit_discards_the_evidence(monkeypatch: pytest.Mon
     monkeypatch.setattr(orchestrator, "certify", slow_audit)
     result, _ = _verify_with_receipts(monkeypatch, "R10")
     assert (result.status, result.evidence) == ("TIMEOUT", None)
+
+
+@pytest.mark.parametrize("fault", [RuntimeError("fault"), MemoryError()])
+@pytest.mark.parametrize(
+    ("stage", "phase", "launches"),
+    [
+        ("load_specification", "spec", 0),
+        ("parse_candidate", "parse", 0),
+        ("normalize_presentation", "bind", 0),
+        ("bind_public_interface", "bind", 0),
+        ("build_goal", "compile", 0),
+        ("validate_goal_binding", "compile", 0),
+        ("audit_anchor", "anchor", 1),
+        ("propose_certificate", "plan", 1),
+        ("certify", "audit", 2),
+    ],
+)
+def test_h8_h12_fault_in_any_trusted_stage_is_internal(
+    monkeypatch: pytest.MonkeyPatch, stage: str, phase: str, launches: int, fault: Exception
+) -> None:
+    def fail(*_: object) -> None:
+        raise fault
+
+    monkeypatch.setattr(orchestrator, stage, fail)
+    result, launched = _verify_with_receipts(monkeypatch, "R10")
+    assert (result.status, result.events[-1].phase) == ("INTERNAL_ERROR", phase)
+    assert result.evidence is None and len(result.runs) == len(launched) == launches
+    assert project_reward(result).include is False
+
+
+@pytest.mark.parametrize("selector", ["Anchor", "Claim"])
+@pytest.mark.parametrize(
+    ("stop", "code", "status"),
+    [("memory", -9, "UNKNOWN"), ("steps", 3, "UNKNOWN"), ("wall", None, "TIMEOUT")],
+)
+def test_h10_h12_checker_stop_is_never_a_verdict_and_replay_is_fresh(
+    monkeypatch: pytest.MonkeyPatch, selector: str, stop: str, code: int | None, status: str
+) -> None:
+    stopped, launched = _verify_with_receipts(
+        monkeypatch, "R10", **{selector: {"stop": stop, "code": code}}
+    )
+    assert (stopped.status, stopped.evidence, launched[-1]) == (status, None, selector)
+    assert project_reward(stopped).include is False
+    decided, _ = _verify_with_receipts(monkeypatch, "R10")
+    inputs = Path(__file__).resolve().parents[1] / "reference/fixtures"
+    spec, candidate = (
+        (inputs / name).read_bytes() for name in ("R10.spec.json", "R10.candidate.hit")
+    )
+    assert replay(spec, candidate, _LIBRARY, stopped, _RELEASE).status == "VERIFIED"
+    _verify_with_receipts(monkeypatch, "R10", **{selector: {"stop": stop, "code": code}})
+    again = replay(spec, candidate, _LIBRARY, decided, _RELEASE)
+    assert (again.status, again.evidence) == (status, None)
+
+
+def test_h13_oversized_proof_is_unknown_without_a_claim_run(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    huge = Proposal("finite", "positive", b"x" * (8 * 1024 * 1024 + 1))
+    monkeypatch.setattr(orchestrator, "propose_certificate", lambda _: huge)
+    result, launches = _verify_with_receipts(monkeypatch, "R10")
+    assert (result.status, result.events[-1].detail) == ("UNKNOWN", "source_limit")
+    assert launches == ["Anchor"] and result.evidence is None

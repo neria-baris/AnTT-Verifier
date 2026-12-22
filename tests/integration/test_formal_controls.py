@@ -1,7 +1,7 @@
 # BEGIN FUNCTION INDEX
-# tests.integration.test_formal_controls.test_v3_formal_controls(tmp_path: Path) -> None | Undocumented
+# tests.integration.test_formal_controls.test_formal_controls(tmp_path: Path) -> None | Undocumented
 # END FUNCTION INDEX
-"""Checker-backed V3 controls on the release library: P12, P16, P18, F13-F14, Q6-Q7.
+"""Checker-backed controls on the release library: P10-P12, P16-P18, F13-F14, Q6-Q7.
 
 The cases come from the independent V1/V3/V4 review; expected outcomes were fixed before running.
 Without the approved checker every test is skipped, and a skip is not a pass.
@@ -45,6 +45,18 @@ _SPOKE = (
 )
 _NOT_BOTH = "finFirstNotNext nat1 (finFirst natZero) (pathCompose (Fin nat2) none"
 
+_REVERSAL = (
+    "Claim : (K : MarkKit) (A B : Type 0) (f : A → B) (g : B → A) (a : K.M A) (b : K.M B) → "
+    "Path (K.M B) (K.map A B f a) b → "
+    "Path (K.M A) (K.map B A g b) (K.map B A g (K.map A B f a))\nClaim = λ K A B f g a b h. PROOF\n"
+)
+_ENDS = "(K.map B A g (K.map A B f a)) (K.map B A g b)"
+_MAPPED = "pathApply (K.M B) (K.M A) (K.map B A g) (K.map A B f a) b h"
+_SPHERE = (
+    "Claim : (y : SSphere) (p : Path SSphere y y) → "
+    "Path (SetTrunc (Path SSphere y y)) (setInc p) (setInc (pathRefl SSphere y))\nClaim = "
+)
+
 # name: (source after the library, last declaration selected; None or the required error kind)
 _CONTROLS: dict[str, tuple[str, str | None]] = {
     # P12: a generic dependent square, its set hypothesis, and the PathP to Ext conversion.
@@ -57,6 +69,26 @@ _CONTROLS: dict[str, tuple[str, str | None]] = {
         f"Claim : (D : 𝕀 → 𝕀 → Type 0) → {_SQUARE}\n"
         "Claim = λ D a00 a01 a10 a11 B T L R."
         + _FILLER.replace("SETS", "propIsSet (D i j) unitIsProp"),
+        "TypeMismatch",
+    ),
+    # P17: one nonconstant side; a filler in the raw circle would contract the loop.
+    "P17_no_general_filler": (
+        "Claim : Ext (i j. SCircle) [i = 0 ↦ scBase | i = 1 ↦ scBase | j = 0 ↦ scLoop i | "
+        "j = 1 ↦ scBase] → Empty\n"
+        "Claim = λ s. circleLoopNotRefl (⟨j⟩ ⟨i⟩ s @ i j)\n",
+        None,
+    ),
+    # P10: the marking path must be reversed before the inverse homotopy applies.
+    "P10_reversed": (_REVERSAL.replace("PROOF", f"pathInverse (K.M A) {_ENDS} ({_MAPPED})"), None),
+    "P10_not_reversed": (_REVERSAL.replace("PROOF", _MAPPED), "TypeMismatch"),
+    # P11: loops at a variable base need the conjugation, not only the base case.
+    "P11_every_base": (
+        _SPHERE + "loopsTrivialAtEveryPoint SSphere ssBase sphereSection sphereSectionBeta "
+        "sphereConnected\n",
+        None,
+    ),
+    "P11_base_case_only": (
+        _SPHERE + "λ y p. sectionLoops SSphere ssBase sphereSection sphereSectionBeta p\n",
         "TypeMismatch",
     ),
     # P16: the spoke method needs its base case; propositionality alone would prove Empty.
@@ -131,7 +163,7 @@ _CONTROLS: dict[str, tuple[str, str | None]] = {
 }
 
 
-def test_v3_formal_controls(tmp_path: Path) -> None:
+def test_formal_controls(tmp_path: Path) -> None:
     library = build_release_library()
     jobs: dict[str, Job] = {}
     for name, (text, _) in _CONTROLS.items():
