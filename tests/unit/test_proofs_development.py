@@ -9,7 +9,7 @@
 # tests.unit.test_proofs_development.test_frozen_graph_matrix() -> None | Undocumented
 # tests.unit.test_proofs_development.test_rename_renderer_validates_mapping_and_emits_inverse_methods() -> None | Undocumented
 # tests.unit.test_proofs_development.test_rename_proposal_uses_checked_development_expression() -> None | Undocumented
-# tests.unit.test_proofs_development.test_raw_permutation_product_order() -> None | Undocumented
+# tests.unit.test_proofs_development.test_raw_permutation_product_order(reversed_dimensions: tuple[int, ...], attempts: int) -> None | P14: faces vary fastest, then edges, then points.
 # tests.unit.test_proofs_development.test_singleton_mixed_tags_returns_proposal() -> None | Undocumented
 # tests.unit.test_proofs_development.test_unmarked_prop_finite_proposal() -> None | Undocumented
 # tests.unit.test_proofs_development.test_separation_guards_and_precedence() -> None | Undocumented
@@ -179,7 +179,12 @@ def test_rename_proposal_uses_checked_development_expression() -> None:
     assert proposal.body == render_rename_diagnostic(p, selection)
 
 
-def test_raw_permutation_product_order() -> None:
+@pytest.mark.parametrize(
+    ("reversed_dimensions", "attempts"),
+    [((), 1), ((2,), 2), ((1,), 3), ((0,), 5), ((0, 1, 2), 8)],
+)
+def test_raw_permutation_product_order(reversed_dimensions: tuple[int, ...], attempts: int) -> None:
+    """P14: faces vary fastest, then edges, then points."""
     from hit_verifier.types import Side
 
     faces = ((Side("vertex", 0),) * 4,) * 2
@@ -192,16 +197,24 @@ def test_raw_permutation_product_order() -> None:
         Mark("f", 2, 1),
     )
     a = Diagram("raw", 2, ((0, 0), (0, 0)), faces, marks)
+    home = int(0 in reversed_dimensions)
     b = Diagram(
         "raw",
         2,
-        ((1, 1), (1, 1)),
-        ((Side("vertex", 1),) * 4,) * 2,
-        tuple(Mark(m.name, m.dimension, 1 - m.index) for m in marks),
+        ((home, home),) * 2,
+        ((Side("vertex", home),) * 4,) * 2,
+        tuple(
+            Mark(
+                m.name, m.dimension, 1 - m.index if m.dimension in reversed_dimensions else m.index
+            )
+            for m in marks
+        ),
     )
     result = select_recipe(problem(a, b))
-    assert result is not None and result.attempts == 8
-    assert result.images == ((1, 0), (1, 0), (1, 0))
+    assert result is not None and result.attempts == attempts
+    assert result.images == tuple(
+        (1, 0) if dimension in reversed_dimensions else (0, 1) for dimension in range(3)
+    )
 
 
 def test_singleton_mixed_tags_returns_proposal() -> None:

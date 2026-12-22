@@ -1,5 +1,6 @@
 # BEGIN FUNCTION INDEX
 # tests.integration.test_formal_controls.test_formal_controls(tmp_path: Path) -> None | Undocumented
+# tests.integration.test_formal_controls.test_a_wrong_fiber_conversion_in_the_library_is_rejected(tmp_path: Path) -> None | Undocumented
 # END FUNCTION INDEX
 """Checker-backed controls on the release library: P10-P12, P16-P18, F13-F14, Q6-Q7.
 
@@ -204,3 +205,40 @@ def test_formal_controls(tmp_path: Path) -> None:
         if not good:
             wrong[name] = (run.code, run.stderr[:300])
     assert not wrong
+
+
+# The fiber conversion inside the library itself, edited once: (old text, new text).
+_CONVERSION_FAULTS = {
+    "forward_contraction_reused": (
+        "(pathInverse (Prim.Fiber {0} A B f y) (fiberToPrim A B f y c.center) "
+        "(fiberToPrim A B f y (fiberFromPrim A B f y z)) (pathApply (Fiber A B f y) "
+        "(Prim.Fiber {0} A B f y) (fiberToPrim A B f y) c.center (fiberFromPrim A B f y z) "
+        "(c.contract (fiberFromPrim A B f y z))))}",
+        "(pathApply (Fiber A B f y) (Prim.Fiber {0} A B f y) (fiberToPrim A B f y) c.center "
+        "(fiberFromPrim A B f y z) (c.contract (fiberFromPrim A B f y z)))}",
+    ),
+    "witness_dropped_to_prim": (
+        "record {0 = w.preimage; 1 = w.witness}",
+        "record {0 = w.preimage; 1 = pathRefl B y}",
+    ),
+    "witness_dropped_from_prim": (
+        "fiberFromPrim = λ A B f y w. record {preimage = w.0; witness = w.1}",
+        "fiberFromPrim = λ A B f y w. record {preimage = w.0; witness = pathRefl B y}",
+    ),
+}
+
+
+def test_a_wrong_fiber_conversion_in_the_library_is_rejected(tmp_path: Path) -> None:
+    library = build_release_library()
+    claim = b"Claim : Unit\nClaim = unit\n"
+    sources = {"unchanged": library + claim}
+    for name, (old, new) in _CONVERSION_FAULTS.items():
+        assert library.count(old.encode()) == 1, name
+        sources[name] = library.replace(old.encode(), new.encode()) + claim
+    jobs = {name: Job("Claim", text, sha256(text).hexdigest()) for name, text in sources.items()}
+    results = run_checker(jobs, tmp_path, development_profile(library))
+    assert results["unchanged"].code == 0
+    for name in _CONVERSION_FAULTS:
+        assert results[name].code == 1 and re.search(
+            rb"TypeMismatch|BoundaryMismatch", results[name].stderr
+        ), (name, results[name].stderr[:300])

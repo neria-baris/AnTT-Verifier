@@ -19,6 +19,8 @@
 # tests.unit.test_backend_acceptance.test_e15_preflight_script_requires_vmrss_in_first_4096_bytes(monkeypatch: pytest.MonkeyPatch) -> None | E15 (script half): an unparseable VmRSS exits 125 before the checker exec.
 # tests.unit.test_backend_acceptance.test_supervisor_refuses_non_posix_hosts() -> None | Supervisor primitive fails closed off POSIX instead of running unsupervised.
 # tests.unit.test_backend_acceptance.test_e5_e13_capture_classification(monkeypatch: pytest.MonkeyPatch) -> None | Stops are attributed only to unambiguous causes; only the checker's own lines count.
+# tests.unit.test_backend_acceptance.test_h11_a_swapped_runtime_is_refused_despite_a_clean_exit(monkeypatch: pytest.MonkeyPatch) -> None | The deployment is authenticated before and after the run, and so is the running runner.
+# tests.unit.test_backend_acceptance.test_h11_a_swapped_runtime_is_refused_despite_a_clean_exit.<locals>.run(_binary: Path, source: bytes, *_: object) -> supervisor.Capture | Undocumented
 # END FUNCTION INDEX
 """Host-independent acceptance assertions for docs/test-plans/backend.md (E1-E11, E15 script half).
 
@@ -31,6 +33,7 @@ import io
 import os
 import re
 from dataclasses import replace
+from hashlib import sha256
 from pathlib import Path
 from typing import Any
 
@@ -38,6 +41,7 @@ import pytest
 
 from hit_verifier import backend, linux_runner, supervisor
 from hit_verifier.backend import execute_core, read_manifest
+from hit_verifier.deployment import DeploymentManifest
 from hit_verifier.orchestrator import _require_successful_execution  # pyright: ignore[reportPrivateUsage]
 from hit_verifier.types import Execution, Failure, Job, Limits, Profile
 
@@ -114,6 +118,7 @@ def test_e4_incomplete_evidence_is_internal_error() -> None:
     assert marker in stdout
     variants = {
         "truncated listing": stdout[:-40],
+        "missing passed line": stdout.removesuffix(b"passed\n"),
         "omitted marker": stdout.replace(marker, b""),
         "hash-only answer": b"a" * 64 + b"\n",
         "fake passed suffix": stdout + b"passed\n",
@@ -343,3 +348,40 @@ def test_e5_e13_capture_classification(monkeypatch: pytest.MonkeyPatch) -> None:
     for (stop, code, stderr, kills), expected in cases:
         capture = supervisor.Capture(stop, code, b"", stderr, True, kills)  # type: ignore[arg-type]
         assert backend._classify(capture) == expected, (stop, code, kills)  # pyright: ignore[reportPrivateUsage]
+
+
+def test_h11_a_swapped_runtime_is_refused_despite_a_clean_exit(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The deployment is authenticated before and after the run, and so is the running runner."""
+    runner = sha256(Path(linux_runner.__file__).read_bytes()).hexdigest()
+    approved = DeploymentManifest("/checker", "/lock", "/runner", runner)
+    profile = replace(PROFILE, limits=Limits(60000, 4294967296, 10000000, 4194304))
+    job = Job("Anchor", b"source", sha256(b"source").hexdigest())
+    clean = supervisor.Capture("exit", 0, b"out", b"", True, 0)
+    launches: list[bytes] = []
+
+    def run(_binary: Path, source: bytes, *_: object) -> supervisor.Capture:
+        launches.append(source)
+        return clean
+
+    monkeypatch.setattr(backend, "_require_bounded_supervisor", lambda: None)
+    monkeypatch.setattr(backend, "_cgroup_parent", lambda: Path("/group"))
+    monkeypatch.setattr(linux_runner, "run_isolated", run)
+    swapped = replace(approved, binary_path="/other")
+    unapproved = replace(approved, runner_sha256="0" * 64)
+    for seen, reason, launched in (
+        ([approved, approved], None, 1),
+        ([approved, swapped], "isolation_failed", 1),
+        ([unapproved, unapproved], "confinement_unqualified", 0),
+    ):
+        answers = iter(seen)
+        monkeypatch.setattr(backend, "authenticate_deployment", lambda _, a=answers: next(a))
+        launches.clear()
+        if reason is None:
+            assert execute_core(job, profile, 2**63).stop == "exit"
+        else:
+            with pytest.raises(Failure) as refused:
+                execute_core(job, profile, 2**63)
+            assert refused.value.args == ("INTERNAL_ERROR", "anchor", reason)
+        assert len(launches) == launched

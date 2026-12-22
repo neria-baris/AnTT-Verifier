@@ -139,6 +139,7 @@ def test_empty_must_have_no_constructors_even_with_matching_digest() -> None:
         b"unit\naxiom injected : Empty",
         b"unit\n  unit",
         b"unit where",
+        b"(axiom unit)",
         b"?",
         b"Claim",
     ],

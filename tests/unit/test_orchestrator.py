@@ -302,7 +302,15 @@ def test_h8_h12_fault_in_any_trusted_stage_is_internal(
 @pytest.mark.parametrize("selector", ["Anchor", "Claim"])
 @pytest.mark.parametrize(
     ("stop", "code", "status"),
-    [("memory", -9, "UNKNOWN"), ("steps", 3, "UNKNOWN"), ("wall", None, "TIMEOUT")],
+    [
+        ("memory", -9, "UNKNOWN"),
+        ("steps", 3, "UNKNOWN"),
+        ("wall", None, "TIMEOUT"),
+        ("signal", -11, "INTERNAL_ERROR"),
+        ("output", -9, "INTERNAL_ERROR"),
+        ("spawn", None, "INTERNAL_ERROR"),
+        ("exit", 1, "INTERNAL_ERROR"),
+    ],
 )
 def test_h10_h12_checker_stop_is_never_a_verdict_and_replay_is_fresh(
     monkeypatch: pytest.MonkeyPatch, selector: str, stop: str, code: int | None, status: str
