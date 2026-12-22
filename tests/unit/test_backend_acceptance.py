@@ -119,6 +119,7 @@ def test_e4_incomplete_evidence_is_internal_error() -> None:
     variants = {
         "truncated listing": stdout[:-40],
         "missing passed line": stdout.removesuffix(b"passed\n"),
+        "missing passed ending": stdout.removesuffix(b"\npassed\n"),
         "omitted marker": stdout.replace(marker, b""),
         "hash-only answer": b"a" * 64 + b"\n",
         "fake passed suffix": stdout + b"passed\n",

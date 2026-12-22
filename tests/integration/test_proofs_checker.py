@@ -2,7 +2,8 @@
 # tests.integration.test_proofs_checker._run(jobs: dict[str, Job], workdir: Path) | Undocumented
 # tests.integration.test_proofs_checker._accept_all(named: list[tuple[str, cases.Case]], workdir: Path) -> None | Undocumented
 # tests.integration.test_proofs_checker.test_reference_fixtures_are_accepted(tmp_path: Path) -> None | Undocumented
-# tests.integration.test_proofs_checker.test_seeded_sweep_is_accepted(tmp_path: Path) -> None | Undocumented
+# tests.integration.test_proofs_checker.test_seeded_sweep_is_accepted(tmp_path: Path, seed: int) -> None | Undocumented
+# tests.integration.test_proofs_checker.test_frozen_kernel_sample_is_accepted(tmp_path: Path) -> None | The 75 self pairs and the first pair of each two component counts: 87 distinct jobs.
 # tests.integration.test_proofs_checker.test_shape_limits_are_accepted(tmp_path: Path) -> None | Undocumented
 # tests.integration.test_proofs_checker._body(problem: Problem) -> bytes | Undocumented
 # tests.integration.test_proofs_checker._claim(problem: Problem, body: bytes, positive: bool) -> Job | A claim the producer would never emit, assembled by hand on the honest Goal.
@@ -74,8 +75,23 @@ def test_reference_fixtures_are_accepted(tmp_path: Path) -> None:
     _accept_all(named, tmp_path)
 
 
-def test_seeded_sweep_is_accepted(tmp_path: Path) -> None:
-    _accept_all(list(cases.generated(1729, 80, 30, 12)), tmp_path)
+@pytest.mark.parametrize("seed", [1729, 2718, 31415])
+def test_seeded_sweep_is_accepted(tmp_path: Path, seed: int) -> None:
+    _accept_all(list(cases.generated(seed, 80, 30, 12)), tmp_path)
+
+
+def test_frozen_kernel_sample_is_accepted(tmp_path: Path) -> None:
+    """The 75 self pairs and the first pair of each two component counts: 87 distinct jobs."""
+    sample: dict[str, cases.Case] = {}
+    seen: set[tuple[int, int]] = set()
+    unmarked = (pair for pair in cases.frozen_matrix() if not pair[0].marks)
+    for index, (a, b) in enumerate(unmarked):
+        counts = len(set(cases.classes(a))), len(set(cases.classes(b)))
+        if a == b or counts not in seen:
+            sample[f"pair{index}"] = cases.problem(a, b), cases.finite_truth(a, b)
+        seen.add(counts)
+    assert (len(sample), len(seen)) == (87, 16)
+    _accept_all(list(sample.items()), tmp_path)
 
 
 def test_shape_limits_are_accepted(tmp_path: Path) -> None:
