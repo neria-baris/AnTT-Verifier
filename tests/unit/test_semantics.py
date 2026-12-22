@@ -317,6 +317,10 @@ def test_f12_g13_same_carriers_with_other_exports_never_mix(asked: str, other: s
     anchor = _receipt(goal, None, f"{asked}-anchor")
     claim = _receipt(goal, proposal, f"{asked}-claim")
     assert certify(problem, goal, _PROFILE, proposal, anchor, claim).claim == claim
+    with pytest.raises(Failure, match="goal_binding_mismatch"):
+        certify(swapped, goal, _PROFILE, proposal, anchor, claim)
+    with pytest.raises(Failure, match="goal_binding_mismatch"):
+        validate_goal_binding(problem, replace(goal, digest="0" * 64), _LIBRARY, _PROFILE)
     with pytest.raises(Failure) as stopped:
         audit_anchor(problem, goal, _PROFILE, _receipt(goal, None, f"{other}-anchor"))
     assert stopped.value.args[1:] == ("anchor", "structural_reader_rejected")
