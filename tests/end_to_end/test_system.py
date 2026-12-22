@@ -1,7 +1,6 @@
 # BEGIN FUNCTION INDEX
 # tests.end_to_end.test_system._approved_profile() -> Profile | Undocumented
 # tests.end_to_end.test_system._unavailable() -> str | None | Undocumented
-# tests.end_to_end.test_system.open_gate(monkeypatch: pytest.MonkeyPatch) -> None | Undocumented
 # tests.end_to_end.test_system._inputs(case: str) -> tuple[bytes, bytes] | Undocumented
 # tests.end_to_end.test_system._verify(case: str) -> Result | Undocumented
 # tests.end_to_end.test_system._summary(case: str) -> tuple[Any, ...] | Undocumented
@@ -23,13 +22,11 @@
 """V6: whole requests through verify, replay and reward on the approved confined runtime.
 
 Needs the provisioned Linux host with the operator approval file and a bounded parent scope
-(docs/wsl-provisioning.md); elsewhere every test skips, and a skip is not a pass. The live-verdict
-gate is opened only inside this test process.
+(docs/wsl-provisioning.md); elsewhere every test skips, and a skip is not a pass.
 """
 
 import json
 from concurrent.futures import ProcessPoolExecutor
-from multiprocessing import get_context
 from pathlib import Path
 from time import monotonic_ns
 from typing import Any
@@ -72,11 +69,6 @@ def _unavailable() -> str | None:
 
 _REASON = _unavailable()
 pytestmark = pytest.mark.skipif(_REASON is not None, reason=_REASON or "")
-
-
-@pytest.fixture(autouse=True)
-def open_gate(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(backend, "_LIVE_VERDICTS_ENABLED", True)
 
 
 def _inputs(case: str) -> tuple[bytes, bytes]:
@@ -264,8 +256,7 @@ def test_h7_concurrent_requests_match_sequential_ones() -> None:
     cases = ["R01", "R03", "R09", "R10", "R12", "R16"]
     expected = [_summary(case) for case in cases]
     assert [summary[0] for summary in expected] == [CASES[case]["status"] for case in cases]
-    # Fork carries the opened gate into the workers.
-    with ProcessPoolExecutor(2, mp_context=get_context("fork")) as pool:
+    with ProcessPoolExecutor(2) as pool:
         assert list(pool.map(_summary, cases)) == expected
     assert _leftovers() == []
 

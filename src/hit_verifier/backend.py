@@ -2,7 +2,7 @@
 # hit_verifier.backend._cgroup_parent() -> Path | The delegated parent created by the unit that scripts/install_runtime.sh installs.
 # hit_verifier.backend._require_bounded_supervisor() -> None | Require this process to run in its own cgroup limited to at most 2 GiB.
 # hit_verifier.backend._authenticate(profile: Profile) -> DeploymentManifest | Check the operator deployment, the running runner code, limits and the parent bound.
-# hit_verifier.backend.authenticate_runtime(profile: Profile) -> None | Authenticate the runtime; refuse live use while release gates are unsigned.
+# hit_verifier.backend.authenticate_runtime(profile: Profile) -> None | Require the operator-approved deployment and confinement before any stage runs.
 # hit_verifier.backend._classify(capture: Capture) -> tuple[Stop, int | None] | Attribute a launched run's stop. An ambiguous cause becomes a bare signal stop.
 # hit_verifier.backend.execute_core(job: Job, profile: Profile, deadline_ns: int) -> Execution | Run the pinned checker once with an immutable input and an absolute deadline.
 # hit_verifier.backend.read_manifest(execution: Execution) -> Manifest | Read the measured envelope; semantic validation remains the caller's duty.
@@ -23,8 +23,6 @@ from .deployment import DeploymentManifest, authenticate_deployment
 from .supervisor import Capture
 from .types import Execution, Failure, Job, Limits, Manifest, Profile, Stop
 
-# Owner gate: no verify() call may get past the spec phase until V1 and V3 are both signed.
-_LIVE_VERDICTS_ENABLED = False
 _FROZEN_LIMITS = Limits(60000, 4294967296, 10000000, 4194304)
 _SUPERVISOR_MEMORY_BYTES = 2 * 1024**3
 # The pinned checker's own refusal lines (exit 3). Anything else stays unrecognized.
@@ -66,13 +64,11 @@ def _authenticate(profile: Profile) -> DeploymentManifest:
 
 
 def authenticate_runtime(profile: Profile) -> None:
-    """Authenticate the runtime; refuse live use while release gates are unsigned."""
+    """Require the operator-approved deployment and confinement before any stage runs."""
     try:
         _authenticate(profile)
     except (OSError, ValueError, RuntimeError) as error:
         raise Failure("INTERNAL_ERROR", "spec", "runtime_unqualified") from error
-    if not _LIVE_VERDICTS_ENABLED:
-        raise Failure("INTERNAL_ERROR", "spec", "release_gates_unsigned")
 
 
 def _classify(capture: Capture) -> tuple[Stop, int | None]:

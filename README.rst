@@ -7,8 +7,12 @@ to serve as a sound, checkable reward source for SFT, DPO and RLVR, so that a
 model that proposes a type definition is rewarded only when the definition is
 proved to meet its specification.
 
-**Status: work in progress. No release gate is signed, and no live
-mathematical verdict is produced yet.** Model training is out of scope here.
+**Status: verdicts are enabled on a provisioned Linux host with an operator
+approval file; everywhere else every request ends in** ``INTERNAL_ERROR``. On
+``raw`` questions most wrong answers are still ``UNKNOWN`` rather than
+``REFUTED``, so do not read the mean reward there as accuracy. The training
+integration and an independent comparison with Agda are not done yet. Model
+training is out of scope here.
 
 What it checks
 --------------

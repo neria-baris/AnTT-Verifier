@@ -20,7 +20,7 @@ brute-force oracle of tests.unit.proof_cases. Run it as tests/end_to_end/test_sy
 
     systemd-run --user --scope -q -p MemoryMax=2G -- python benchmarks/measure_answers.py
 
-It opens the live-verdict gate only in its own process and prints a table; it writes no files.
+It prints a table and writes no files.
 """
 
 import json
@@ -31,7 +31,7 @@ from multiprocessing import get_context
 from pathlib import Path
 from time import monotonic
 
-from hit_verifier import backend, deployment
+from hit_verifier import deployment
 from hit_verifier.orchestrator import verify
 from hit_verifier.reward import project_reward
 from hit_verifier.types import Diagram, Limits, Mark, Profile, Side
@@ -166,7 +166,6 @@ def check(pair: tuple[bytes, bytes]) -> tuple[str, str, int | None]:
 
 
 def main() -> None:
-    backend._LIVE_VERDICTS_ENABLED = True  # pyright: ignore[reportPrivateUsage]
     cases: list[tuple[str, str, str, bool, tuple[bytes, bytes]]] = []
     for kind, family in (("raw", RAW), ("reflected", REFLECTED)):
         for question, base in family.items():
