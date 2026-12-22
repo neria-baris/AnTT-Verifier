@@ -259,7 +259,7 @@ def test_t6_renamed_private_cells_change_the_input_and_not_the_target() -> None:
         b"hit v1 raw { square cell:p2,p2,p1,p1; edge p1:base->base; point base; "
         b"edge p2:base->base; export x=base; export u=p1; export v=p2; export face=cell; }"
     )
-    reference = fixture("R02").spec.diagram
+    reference = fixture("R02").spec.reference
     digests = {
         _payload(reference, normalize_presentation(parse_candidate(item)))
         for item in (text, renamed)
