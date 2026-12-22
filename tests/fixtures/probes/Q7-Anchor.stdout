@@ -1,0 +1,9 @@
+kernel: new
+kernel: proved
+checked: 1 item
+native extensions enabled: none; items that took an answer from native code: 0
+
+-- also mentioned, and defined by the kernel: "Prim.IsContr"
+Anchor : (A : Type 0) → (c : A) → ((x : A) → Path A x c) → "Prim.IsContr" {0} A
+-- it rests on 0 other items; items that took an answer from native code: 0; axioms: none
+passed

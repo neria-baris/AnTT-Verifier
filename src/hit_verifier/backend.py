@@ -136,6 +136,9 @@ def execute_core(job: Job, profile: Profile, deadline_ns: int) -> Execution:
     return Execution(job, profile, stop, code, capture.stdout, capture.stderr, elapsed_ms)
 
 
+_KERNEL_NAME = r'"Prim\.(?:Equiv|Fiber|IsContr)"'
+
+
 def read_manifest(execution: Execution) -> Manifest:
     """Read the measured envelope; semantic validation remains the caller's duty."""
     selector = execution.job.selector
@@ -161,25 +164,35 @@ def read_manifest(execution: Execution) -> Manifest:
     if any(unicodedata.category(char).startswith("C") and char != "\n" for char in output):
         reject()
     pattern = (
-        r"kernel: new\nkernel: proved\nchecked: ([1-9][0-9]*) items\n"
+        r"kernel: new\nkernel: proved\nchecked: "
+        r"(?P<items>1 item|(?:[2-9]|[1-9][0-9]+) items)\n"
         r"native extensions enabled: none; items that took an answer from native code: 0\n\n"
-        r"(?P<closure>.*?)" + re.escape(selector) + r" : (?P<conclusion>[^\n]+)\n"
-        r"-- it rests on ([2-9][0-9]*|1[0-9]+) other items; "
+        r"(?P<closure>.*?)(?:-- also mentioned, and defined by the kernel: (?P<kernel>[^\n]+)\n)?"
+        + re.escape(selector)
+        + r" : (?P<conclusion>[^\n]+)\n"
+        r"-- it rests on (?P<rests>1 other item|(?:0|[2-9]|[1-9][0-9]+) other items); "
         r"items that took an answer from native code: 0; axioms: none\npassed\n"
     )
     match = re.fullmatch(pattern, output, flags=re.DOTALL)
     if match is None:
         reject()
         raise AssertionError("unreachable")
-    if len(match.group(1)) > 9 or len(match.group(4)) > 9:
+    counts = [match.group(name).split()[0] for name in ("items", "rests")]
+    if any(len(count) > 9 for count in counts):
         reject()
-    items = int(match.group(1))
-    dependencies = int(match.group(4))
+    items, dependencies = map(int, counts)
     closure = match.group("closure")
     conclusion = match.group("conclusion")
-    if dependencies >= items or not closure or not closure.endswith("\n\n"):
+    if dependencies >= items or (closure and not closure.endswith("\n\n")):
         reject()
     if "--" in closure or "\n\n\n" in closure or conclusion.strip() != conclusion:
+        reject()
+    # The printer names each directly mentioned kernel leaf once, sorted, and only then.
+    displayed = closure + conclusion
+    kernel_names = tuple(sorted(set(re.findall(_KERNEL_NAME, displayed))))
+    if '"' in re.sub(_KERNEL_NAME, "", displayed) or (match.group("kernel") or "") != ", ".join(
+        kernel_names
+    ):
         reject()
     for line in closure.splitlines():
         if (
@@ -188,4 +201,5 @@ def read_manifest(execution: Execution) -> Manifest:
             and not re.match(r"(?:data |record )?(?:S¹|[A-Za-z][A-Za-z0-9_-]*)(?:\s|:|=)", line)
         ):
             reject()
-    return Manifest(selector, conclusion, closure.encode("utf-8"), items)
+    names = tuple(name.strip('"') for name in kernel_names)
+    return Manifest(selector, conclusion, closure.encode("utf-8"), items, dependencies, names)

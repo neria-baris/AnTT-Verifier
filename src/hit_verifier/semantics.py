@@ -1,10 +1,10 @@
 # BEGIN FUNCTION INDEX
-# hit_verifier.semantics.audit_anchor(goal: Goal, profile: Profile, anchor: Execution) -> Manifest | Validate goal provenance and the identity theorem before any certificate attempt.
+# hit_verifier.semantics.audit_anchor(original: Problem, goal: Goal, profile: Profile, anchor: Execution) -> Manifest | Validate goal provenance and the identity theorem before any certificate attempt.
 # hit_verifier.semantics._source_blocks(source: str) -> dict[str, str] | Inventory source declarations under the generated development grammar.
 # hit_verifier.semantics._expected_closure(declarations: dict[str, str], negative: bool) -> dict[str, str] | Follow references in the already validated development source.
 # hit_verifier.semantics._printed_blocks(closure: str) -> dict[str, str] | Read exact distinct declaration blocks from the printer dependency region.
 # hit_verifier.semantics._printer_form(block: str) -> str | Apply only binder expansions observed in the pinned printer.
-# hit_verifier.semantics.certify(goal: Goal, profile: Profile, proposal: Proposal, anchor: Execution, claim: Execution) -> Evidence | Check both transcripts and bind the precise statement, polarity and closure.
+# hit_verifier.semantics.certify(original: Problem, goal: Goal, profile: Profile, proposal: Proposal, anchor: Execution, claim: Execution) -> Evidence | Check both transcripts and bind the precise statement, polarity and closure.
 # END FUNCTION INDEX
 """Semantics contracts. See docs/design/semantics.md."""
 
@@ -12,11 +12,11 @@ import re
 from hashlib import sha256
 
 from .backend import read_manifest
-from .obligations import assemble_job
-from .types import Evidence, Execution, Failure, Goal, Manifest, Profile, Proposal
+from .obligations import assemble_job, validate_goal_binding
+from .types import Evidence, Execution, Failure, Goal, Manifest, Problem, Profile, Proposal
 
 
-def audit_anchor(goal: Goal, profile: Profile, anchor: Execution) -> Manifest:
+def audit_anchor(original: Problem, goal: Goal, profile: Profile, anchor: Execution) -> Manifest:
     """Validate goal provenance and the identity theorem before any certificate attempt."""
     expected = assemble_job(goal, None)
     if anchor.profile != profile or anchor.job != expected:
@@ -30,6 +30,7 @@ def audit_anchor(goal: Goal, profile: Profile, anchor: Execution) -> Manifest:
         library = source[:split].encode("utf-8")
         if profile.library_sha256 != sha256(library).hexdigest():
             raise ValueError("unqualified foundation")
+        validate_goal_binding(original, goal, library, profile)
         declarations = _source_blocks(source)
         if manifest.items != len(declarations):
             raise ValueError("item inventory")
@@ -37,6 +38,8 @@ def audit_anchor(goal: Goal, profile: Profile, anchor: Execution) -> Manifest:
         expected_blocks = _expected_closure(declarations, False)
         if displayed != expected_blocks:
             raise ValueError("printed closure mismatch")
+    except Failure as error:
+        raise Failure("INTERNAL_ERROR", "anchor", "goal_binding_mismatch") from error
     except (ValueError, KeyError, UnicodeError) as error:
         raise Failure("INTERNAL_ERROR", "anchor", "structural_reader_rejected") from error
     return manifest
@@ -136,6 +139,7 @@ def _printer_form(block: str) -> str:
 
 
 def certify(
+    original: Problem,
     goal: Goal,
     profile: Profile,
     proposal: Proposal,
@@ -143,7 +147,7 @@ def certify(
     claim: Execution,
 ) -> Evidence:
     """Check both transcripts and bind the precise statement, polarity and closure."""
-    anchor_manifest = audit_anchor(goal, profile, anchor)
+    anchor_manifest = audit_anchor(original, goal, profile, anchor)
     if (proposal.recipe in ("rename", "singleton") and proposal.polarity != "positive") or (
         proposal.recipe in ("circle-set", "torus-pair", "circle-sphere")
         and proposal.polarity != "negative"

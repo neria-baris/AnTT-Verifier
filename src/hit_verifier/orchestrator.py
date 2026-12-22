@@ -62,7 +62,7 @@ def verify(spec: bytes, candidate: bytes, library: bytes, profile: Profile) -> R
         anchor = execute_core(assemble_job(goal, None), profile, deadline)
         runs.append(anchor)
         _require_successful_execution(anchor, phase)
-        audit_anchor(goal, profile, anchor)
+        audit_anchor(problem, goal, profile, anchor)
         advance("plan")
         proposal = propose_certificate(problem)
         if proposal is None:
@@ -78,7 +78,7 @@ def verify(spec: bytes, candidate: bytes, library: bytes, profile: Profile) -> R
             runs.append(claim)
             _require_successful_execution(claim, phase)
             advance("audit")
-            evidence = certify(goal, profile, proposal, anchor, claim)
+            evidence = certify(problem, goal, profile, proposal, anchor, claim)
             if monotonic_ns() >= deadline:
                 raise Failure("TIMEOUT", phase, "deadline")
             status = "VERIFIED" if evidence.polarity == "positive" else "REFUTED"

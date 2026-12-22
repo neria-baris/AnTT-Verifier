@@ -127,6 +127,8 @@ class Manifest:
     conclusion: str
     closure: bytes
     items: int
+    dependencies: int
+    kernel_names: tuple[str, ...]
 
 
 @dataclass(frozen=True, slots=True)

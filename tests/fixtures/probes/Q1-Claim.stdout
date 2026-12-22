@@ -1,0 +1,14 @@
+kernel: new
+kernel: proved
+checked: 6 items
+native extensions enabled: none; items that took an answer from native code: 0
+
+data U : Type 0 where
+  u : U
+
+Goal : Type 0
+Goal = U
+
+Claim : Goal
+-- it rests on 3 other items; items that took an answer from native code: 0; axioms: none
+passed

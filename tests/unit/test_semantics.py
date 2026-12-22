@@ -5,6 +5,11 @@
 # tests.unit.test_semantics.test_measured_paired_receipts(case: str) -> None | Undocumented
 # tests.unit.test_semantics.test_measured_reflection_anchor(case: str, items: int) -> None | Undocumented
 # tests.unit.test_semantics.test_release_library_reflection_anchor(case: str, old: bytes, new: bytes) -> None | Checker output over the proved library is read exactly; one changed type is refused.
+# tests.unit.test_semantics._receipt(goal: Goal, proposal: Proposal | None, name: str) -> Execution | Undocumented
+# tests.unit.test_semantics._with_source(goal: Goal, old: bytes, new: bytes) -> Goal | Undocumented
+# tests.unit.test_semantics.test_g12_weaker_goal_accepted_by_the_checker_is_refused_on_the_original() -> None | Both jobs state a trivially true Goal; the receipts are genuine checker acceptances.
+# tests.unit.test_semantics.test_g12_structural_omissions_are_refused_on_the_original(old: bytes, new: bytes) -> None | Undocumented
+# tests.unit.test_semantics.test_f12_g13_same_carriers_with_other_exports_never_mix(asked: str, other: str) -> None | Undocumented
 # END FUNCTION INDEX
 from dataclasses import replace
 from hashlib import sha256
@@ -15,6 +20,7 @@ import pytest
 from hit_verifier.candidate import parse_candidate
 from hit_verifier.normalization import normalize_presentation
 from hit_verifier.obligations import assemble_job, build_goal, validate_goal_binding
+from hit_verifier.proofs import propose_certificate
 from hit_verifier.semantics import audit_anchor, certify
 from hit_verifier.specification import bind_public_interface, load_specification
 from hit_verifier.types import (
@@ -30,6 +36,7 @@ from hit_verifier.types import (
     Specification,
 )
 from scripts.build_release_library import build_release_library
+from tests.unit.proof_cases import fixture
 
 
 def test_anchor_receipt_and_provenance_fail_closed() -> None:
@@ -54,7 +61,7 @@ def test_anchor_receipt_and_provenance_fail_closed() -> None:
     )
     for receipt, reason in cases:
         with pytest.raises(Failure) as failure:
-            audit_anchor(goal, profile, receipt)
+            audit_anchor(goal.problem, goal, profile, receipt)
         assert failure.value.args == ("INTERNAL_ERROR", "anchor", reason)
 
 
@@ -73,7 +80,7 @@ def test_measured_raw_receipt_and_corruptions() -> None:
     execution = Execution(
         Job("Anchor", goal.anchor_source, goal.digest), profile, "exit", 0, stdout, b"", 0
     )
-    assert audit_anchor(goal, profile, execution).items == 28
+    assert audit_anchor(goal.problem, goal, profile, execution).items == 28
     variants = (
         stdout.replace(b"checked: 28", b"checked: 29"),
         stdout.replace(b"  CP0 : CRaw", b"  CP1 : CRaw"),
@@ -85,7 +92,7 @@ def test_measured_raw_receipt_and_corruptions() -> None:
     )
     for altered in variants:
         with pytest.raises(Failure):
-            audit_anchor(goal, profile, replace(execution, stdout=altered))
+            audit_anchor(goal.problem, goal, profile, replace(execution, stdout=altered))
 
     altered_source = goal.anchor_source.replace(
         b"Goal = Witness RObj CObj RMarks CMarks", b"Goal = Witness CObj CObj RMarks CMarks"
@@ -124,7 +131,7 @@ def test_synthetic_claim_receipts(polarity: str) -> None:
             b"data CRaw :", b"data Empty : Type 0 where\n\ndata CRaw :", 1
         )
     claim = Execution(assemble_job(goal, proposal), profile, "exit", 0, claim_out, b"", 0)
-    assert certify(goal, profile, proposal, anchor, claim).claim == claim
+    assert certify(goal.problem, goal, profile, proposal, anchor, claim).claim == claim
     empty_block = b"data Empty : Type 0 where\n\n"
     wrong_empty = (
         claim_out.replace(empty_block, b"")
@@ -137,9 +144,10 @@ def test_synthetic_claim_receipts(polarity: str) -> None:
         replace(claim, stdout=claim_out.replace(b"checked: 29", b"checked: 28")),
         replace(claim, stdout=claim_out.replace(b"  CP0 : CRaw", b"  CP1 : CRaw")),
         replace(claim, stdout=wrong_empty),
+        replace(claim, stdout=claim_out.replace(b"\nClaim : Goal", b"\nClaim : CObj")),
     ):
         with pytest.raises(Failure):
-            certify(goal, profile, proposal, anchor, changed)
+            certify(goal.problem, goal, profile, proposal, anchor, changed)
 
 
 @pytest.mark.parametrize("case", ["R01", "R02"])
@@ -177,7 +185,7 @@ def test_measured_paired_receipts(case: str) -> None:
         b"",
         0,
     )
-    assert certify(goal, profile, proposal, anchor, claim).claim == claim
+    assert certify(goal.problem, goal, profile, proposal, anchor, claim).claim == claim
 
 
 @pytest.mark.parametrize(("case", "items"), [("R09", 71), ("R20", 66), ("R21", 66)])
@@ -197,7 +205,7 @@ def test_measured_reflection_anchor(case: str, items: int) -> None:
     assert goal.anchor_source == source
     stdout = (probes / f"{case}-generated-anchor.stdout.txt").read_bytes()
     execution = Execution(assemble_job(goal, None), profile, "exit", 0, stdout, b"", 0)
-    assert audit_anchor(goal, profile, execution).items == items
+    assert audit_anchor(goal.problem, goal, profile, execution).items == items
     mutations = (
         (
             (b"  propInc : A", b"  propInc : Unit"),
@@ -215,7 +223,7 @@ def test_measured_reflection_anchor(case: str, items: int) -> None:
         assert old in stdout
         bad = stdout.replace(old, new, 1)
         with pytest.raises(Failure):
-            audit_anchor(goal, profile, replace(execution, stdout=bad))
+            audit_anchor(goal.problem, goal, profile, replace(execution, stdout=bad))
 
 
 @pytest.mark.parametrize(
@@ -237,7 +245,83 @@ def test_release_library_reflection_anchor(case: str, old: bytes, new: bytes) ->
     goal = build_goal(bind_public_interface(spec, candidate), library, profile)
     stdout = (root / f"fixtures/release/{case}-anchor.stdout").read_bytes()
     execution = Execution(assemble_job(goal, None), profile, "exit", 0, stdout, b"", 0)
-    assert audit_anchor(goal, profile, execution).conclusion == "Goal → Goal"
+    assert audit_anchor(goal.problem, goal, profile, execution).conclusion == "Goal → Goal"
     assert old in stdout
     with pytest.raises(Failure, match="structural_reader_rejected"):
-        audit_anchor(goal, profile, replace(execution, stdout=stdout.replace(old, new, 1)))
+        audit_anchor(
+            goal.problem, goal, profile, replace(execution, stdout=stdout.replace(old, new, 1))
+        )
+
+
+_LIBRARY = build_release_library()
+_PROFILE = Profile("v", "a", sha256(_LIBRARY).hexdigest(), "c", "d", Limits(1, 1, 1, 4194304))
+
+
+def _receipt(goal: Goal, proposal: Proposal | None, name: str) -> Execution:
+    path = Path(__file__).parents[1] / f"fixtures/release/{name}.stdout"
+    return Execution(assemble_job(goal, proposal), _PROFILE, "exit", 0, path.read_bytes(), b"", 0)
+
+
+def _with_source(goal: Goal, old: bytes, new: bytes) -> Goal:
+    assert old in goal.anchor_source
+    source = goal.anchor_source.replace(old, new, 1)
+    return replace(goal, anchor_source=source, digest=sha256(source).hexdigest())
+
+
+def test_g12_weaker_goal_accepted_by_the_checker_is_refused_on_the_original() -> None:
+    """Both jobs state a trivially true Goal; the receipts are genuine checker acceptances."""
+    problem = fixture("R09")
+    goal = _with_source(
+        build_goal(problem, _LIBRARY, _PROFILE),
+        b"Goal = Witness RObj CObj RMarks CMarks",
+        b"Goal = Witness RObj RObj RMarks RMarks",
+    )
+    body = (
+        "record {f = λ x. x; q = inverseToEquiv RObj RObj (λ x. x) (record {inverse = λ x. x; "
+        "leftInverse = λ x. ⟨_⟩ x; rightInverse = λ x. ⟨_⟩ x}); h = ⟨i⟩ RMarks}"
+    )
+    proposal = Proposal("finite", "positive", body.encode())
+    anchor = _receipt(goal, None, "R09-weakened-anchor")
+    claim = _receipt(goal, proposal, "R09-weakened-claim")
+    with pytest.raises(Failure, match="goal_binding_mismatch"):
+        audit_anchor(problem, goal, _PROFILE, anchor)
+    with pytest.raises(Failure, match="goal_binding_mismatch"):
+        certify(problem, goal, _PROFILE, proposal, anchor, claim)
+
+
+@pytest.mark.parametrize(
+    ("old", "new"),
+    [
+        (" | j = 1 ↦ m1 @ i]".encode(), b"]"),
+        (b"  q : IsEquiv A B f\n", b"  q : Unit\n"),
+    ],
+)
+def test_g12_structural_omissions_are_refused_on_the_original(old: bytes, new: bytes) -> None:
+    problem = fixture("R02")
+    goal = _with_source(build_goal(problem, _LIBRARY, _PROFILE), old, new)
+    with pytest.raises(Failure, match="goal_binding_mismatch"):
+        audit_anchor(problem, goal, _PROFILE, _receipt(goal, None, "R09-anchor"))
+
+
+@pytest.mark.parametrize(("asked", "other"), [("R09", "R10"), ("R10", "R09")])
+def test_f12_g13_same_carriers_with_other_exports_never_mix(asked: str, other: str) -> None:
+    problem, swapped = fixture(asked), fixture(other)
+    goal, other_goal = (build_goal(p, _LIBRARY, _PROFILE) for p in (problem, swapped))
+    for bad in (other_goal, replace(other_goal, problem=problem)):
+        with pytest.raises(Failure, match="goal_binding_mismatch"):
+            validate_goal_binding(problem, bad, _LIBRARY, _PROFILE)
+        with pytest.raises(Failure, match="goal_binding_mismatch"):
+            audit_anchor(problem, bad, _PROFILE, _receipt(bad, None, f"{other}-anchor"))
+    proposal = propose_certificate(problem)
+    assert proposal is not None
+    anchor = _receipt(goal, None, f"{asked}-anchor")
+    claim = _receipt(goal, proposal, f"{asked}-claim")
+    assert certify(problem, goal, _PROFILE, proposal, anchor, claim).claim == claim
+    with pytest.raises(Failure) as stopped:
+        audit_anchor(problem, goal, _PROFILE, _receipt(goal, None, f"{other}-anchor"))
+    assert stopped.value.args[1:] == ("anchor", "structural_reader_rejected")
+    with pytest.raises(Failure) as stopped:
+        certify(
+            problem, goal, _PROFILE, proposal, anchor, _receipt(goal, proposal, f"{other}-claim")
+        )
+    assert stopped.value.args[1] == "audit"

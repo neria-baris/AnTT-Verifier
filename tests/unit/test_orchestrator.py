@@ -5,6 +5,13 @@
 # tests.unit.test_orchestrator.test_invalid_spec_comes_first_and_replay_rejects_changed_input() -> None | Replay of the same invalid bytes is fresh; changed bytes fail identity checks.
 # tests.unit.test_orchestrator.test_failure_authority_is_phase_specific(status, phase, reason) -> None | Undocumented
 # tests.unit.test_orchestrator.test_stable_replay_compares_abstention_and_recorded_anchor(monkeypatch) -> None | Undocumented
+# tests.unit.test_orchestrator._verify_with_receipts(monkeypatch: pytest.MonkeyPatch, case: str, **changes: dict[str, object]) -> tuple[Result, list[str]] | Run the real driver on captured checker receipts, recording every launch.
+# tests.unit.test_orchestrator._verify_with_receipts.<locals>.launch(job: Job, profile: Profile, deadline: int) -> Execution | Undocumented
+# tests.unit.test_orchestrator.test_decided_pairs_keep_their_polarity(monkeypatch: pytest.MonkeyPatch, case: str, status: str, reward: int) -> None | Undocumented
+# tests.unit.test_orchestrator.test_h14_substituted_goal_is_refused_before_any_launch(monkeypatch: pytest.MonkeyPatch, asked: str, other: str, keep_problem: bool) -> None | Undocumented
+# tests.unit.test_orchestrator.test_bad_receipts_stop_at_their_own_phase(monkeypatch: pytest.MonkeyPatch) -> None | Undocumented
+# tests.unit.test_orchestrator.test_deadline_during_the_audit_discards_the_evidence(monkeypatch: pytest.MonkeyPatch) -> None | Undocumented
+# tests.unit.test_orchestrator.test_deadline_during_the_audit_discards_the_evidence.<locals>.slow_audit(*arguments: object) -> object | Undocumented
 # END FUNCTION INDEX
 """Independent frontend phase and replay tests for the driver."""
 
@@ -15,8 +22,12 @@ from pathlib import Path
 import pytest
 
 from hit_verifier import orchestrator
+from hit_verifier.obligations import build_goal
 from hit_verifier.orchestrator import replay, verify
+from hit_verifier.reward import project_reward
 from hit_verifier.types import Event, Execution, Failure, Job, Limits, Profile, Result
+from scripts.build_release_library import build_release_library
+from tests.unit.proof_cases import fixture
 
 
 def _profile() -> Profile:
@@ -121,3 +132,82 @@ def test_stable_replay_compares_abstention_and_recorded_anchor(monkeypatch) -> N
     assert replay(b"input", b"input", b"", prior, profile) == fresh
     timeout = replace(prior, status="TIMEOUT", events=(Event("claim", 60000, "wall_stop"),))
     assert replay(b"input", b"input", b"", timeout, profile) == fresh
+
+
+_LIBRARY = build_release_library()
+_RELEASE = replace(_profile(), library_sha256=sha256(_LIBRARY).hexdigest())
+
+
+def _verify_with_receipts(
+    monkeypatch: pytest.MonkeyPatch, case: str, **changes: dict[str, object]
+) -> tuple[Result, list[str]]:
+    """Run the real driver on captured checker receipts, recording every launch."""
+    tests = Path(__file__).resolve().parents[1]
+    launches: list[str] = []
+
+    def launch(job: Job, profile: Profile, deadline: int) -> Execution:
+        del deadline
+        launches.append(job.selector)
+        name = f"{case}-{job.selector.lower()}.stdout"
+        stdout = (tests / "fixtures/release" / name).read_bytes()
+        run = Execution(job, profile, "exit", 0, stdout, b"", 1)
+        return replace(run, **changes.get(job.selector, {}))  # pyright: ignore[reportArgumentType]
+
+    monkeypatch.setattr(orchestrator, "execute_core", launch)
+    inputs = tests / "reference/fixtures"
+    result = verify(
+        (inputs / f"{case}.spec.json").read_bytes(),
+        (inputs / f"{case}.candidate.hit").read_bytes(),
+        _LIBRARY,
+        _RELEASE,
+    )
+    return result, launches
+
+
+@pytest.mark.parametrize(
+    ("case", "status", "reward"), [("R09", "REFUTED", 0), ("R10", "VERIFIED", 1)]
+)
+def test_decided_pairs_keep_their_polarity(
+    monkeypatch: pytest.MonkeyPatch, case: str, status: str, reward: int
+) -> None:
+    result, launches = _verify_with_receipts(monkeypatch, case)
+    assert (result.status, launches) == (status, ["Anchor", "Claim"])
+    assert result.evidence is not None and project_reward(result).value == reward
+
+
+@pytest.mark.parametrize(("asked", "other"), [("R09", "R10"), ("R10", "R09")])
+@pytest.mark.parametrize("keep_problem", [False, True])
+def test_h14_substituted_goal_is_refused_before_any_launch(
+    monkeypatch: pytest.MonkeyPatch, asked: str, other: str, keep_problem: bool
+) -> None:
+    goal = build_goal(fixture(other), _LIBRARY, _RELEASE)
+    if keep_problem:
+        goal = replace(goal, problem=fixture(asked))
+    monkeypatch.setattr(orchestrator, "build_goal", lambda *_: goal)
+    result, launches = _verify_with_receipts(monkeypatch, asked)
+    assert (result.status, result.events[-1].detail) == ("INTERNAL_ERROR", "goal_binding_mismatch")
+    assert launches == [] and result.evidence is None
+
+
+def test_bad_receipts_stop_at_their_own_phase(monkeypatch: pytest.MonkeyPatch) -> None:
+    result, launches = _verify_with_receipts(monkeypatch, "R10", Anchor={"stdout": b""})
+    assert (result.status, result.events[-1].phase) == ("INTERNAL_ERROR", "anchor")
+    assert launches == ["Anchor"] and result.evidence is None
+    result, _ = _verify_with_receipts(monkeypatch, "R10", Claim={"code": 1})
+    assert (result.status, result.events[-1].phase) == ("INTERNAL_ERROR", "claim")
+    assert result.evidence is None
+
+
+def test_deadline_during_the_audit_discards_the_evidence(monkeypatch: pytest.MonkeyPatch) -> None:
+    now = [0]
+    audit = orchestrator.certify
+
+    def slow_audit(*arguments: object) -> object:
+        evidence = audit(*arguments)  # pyright: ignore[reportArgumentType]
+        now[0] = 61_000_000_000
+        return evidence
+
+    monkeypatch.setattr(orchestrator, "monotonic_ns", lambda: now[0])
+    monkeypatch.setattr(orchestrator, "certify", slow_audit)
+    result, _ = _verify_with_receipts(monkeypatch, "R10")
+    assert (result.status, result.evidence) == ("TIMEOUT", None)

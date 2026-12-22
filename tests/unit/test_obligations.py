@@ -4,6 +4,7 @@
 # tests.unit.test_obligations.test_raw_target_contains_the_complete_witness(case: str) -> None | Undocumented
 # tests.unit.test_obligations.test_binding_rejects_joint_and_redigested_substitutions() -> None | Undocumented
 # tests.unit.test_obligations.test_binding_rejects_weakened_targets_even_with_fresh_digest() -> None | Undocumented
+# tests.unit.test_obligations.test_binding_rejects_renamed_public_slots() -> None | Undocumented
 # tests.unit.test_obligations.test_empty_must_have_no_constructors_even_with_matching_digest() -> None | Undocumented
 # tests.unit.test_obligations.test_claim_expression_boundary(body: bytes) -> None | Undocumented
 # END FUNCTION INDEX
@@ -92,6 +93,9 @@ def test_binding_rejects_weakened_targets_even_with_fresh_digest() -> None:
         (b"m3 = CM3", b"m3 = RM3"),
         (b"Witness RObj CObj", b"Witness RObj RObj"),
         (b"Anchor =", b"Other ="),
+        (b"  RP0 : RRaw\n", b"  RP0 : RRaw\n  RP9 : RRaw\n"),
+        (b"  h : Path (Marking B) (markPost A B f a) b\n", b"  h : Unit\n"),
+        (b"\nAnchor = \xce\xbb x. x\n", b"\nAnchor = \xce\xbb x. x\nExtra : Type 0\n"),
     )
     for old, new in mutations:
         assert old in goal.anchor_source
@@ -99,6 +103,21 @@ def test_binding_rejects_weakened_targets_even_with_fresh_digest() -> None:
         mutant = replace(goal, anchor_source=source, digest=sha256(source).hexdigest())
         with pytest.raises(Failure, match="goal_binding_mismatch"):
             validate_goal_binding(problem, mutant, library, profile)
+
+
+def test_binding_rejects_renamed_public_slots() -> None:
+    library, profile = _library_and_profile()
+    problem = _reference_pair("R02")
+    marks = problem.candidate.marks
+    renamed = replace(
+        problem,
+        candidate=replace(problem.candidate, marks=(replace(marks[0], name="other"), *marks[1:])),
+    )
+    goal = replace(build_goal(problem, library, profile), problem=renamed)
+    with pytest.raises(Failure, match="goal_binding_mismatch"):
+        validate_goal_binding(renamed, goal, library, profile)
+    with pytest.raises(Failure, match="goal_binding_mismatch"):
+        validate_goal_binding(problem, goal, library, profile)
 
 
 def test_empty_must_have_no_constructors_even_with_matching_digest() -> None:
@@ -112,7 +131,17 @@ def test_empty_must_have_no_constructors_even_with_matching_digest() -> None:
 
 
 @pytest.mark.parametrize(
-    "body", [b")", b"unboundName", b"unit ; bogus", b"unit\naxiom injected : Empty", b"?", b"Claim"]
+    "body",
+    [
+        b")",
+        b"unboundName",
+        b"unit ; bogus",
+        b"unit\naxiom injected : Empty",
+        b"unit\n  unit",
+        b"unit where",
+        b"?",
+        b"Claim",
+    ],
 )
 def test_claim_expression_boundary(body: bytes) -> None:
     library, profile = _library_and_profile()

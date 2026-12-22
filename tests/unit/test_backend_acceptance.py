@@ -8,8 +8,12 @@
 # tests.unit.test_backend_acceptance.test_e5_stop_classes_map_to_distinct_statuses() -> None | E5 (host-independent half): step stop, wall stop, memory stop, silent signal.
 # tests.unit.test_backend_acceptance.test_e6_unrecognized_exit_codes_and_missing_isolation() -> None | E6: exit 2, unrecognized exit 3 and absent isolation are INTERNAL_ERROR.
 # tests.unit.test_backend_acceptance.test_e9_both_kernel_banners_required_in_order() -> None | E9: reordered banners, or only the proved kernel, give no manifest.
-# tests.unit.test_backend_acceptance.test_kernel_name_annotation_is_rejected_until_qualified() -> None | Q5 annotation is deliberately unqualified (design: Measured receipt envelope), so it fails closed.
-# tests.unit.test_backend_acceptance.test_e10_e11_e14_release_parser_controls() -> None | E10 (Q1 footer 3 vs two displayed), E11 (Q2 Empty first), E14 (Q5/Q7 printer leaves).
+# tests.unit.test_backend_acceptance.test_kernel_name_annotation_without_a_displayed_name_is_rejected() -> None | An annotation naming a kernel leaf that the statement never displays fails closed.
+# tests.unit.test_backend_acceptance._probe(name: str) -> Execution | A transcript captured from the pinned checker (audit probes Q1, Q2, Q5 and Q7).
+# tests.unit.test_backend_acceptance.test_e10_body_only_helper_counts_in_the_footer_but_is_not_displayed() -> None | Undocumented
+# tests.unit.test_backend_acceptance.test_e11_negated_claim_displays_exactly_one_more_key() -> None | Undocumented
+# tests.unit.test_backend_acceptance.test_e14_kernel_names_are_exactly_the_displayed_leaves() -> None | The originals parse; a dropped, repeated, reordered or added name is rejected.
+# tests.unit.test_backend_acceptance.test_footer_and_item_counts_agree_in_number() -> None | Undocumented
 # tests.unit.test_backend_acceptance._run_preflight(monkeypatch: pytest.MonkeyPatch, status: bytes) -> list[Any] | Execute the worker preflight text against a fake /proc/self/status; return execv calls.
 # tests.unit.test_backend_acceptance._run_preflight.<locals>.fake_open(path: Any, mode: str='r', *args: Any, **kwargs: Any) -> Any | Undocumented
 # tests.unit.test_backend_acceptance.test_e15_preflight_script_requires_vmrss_in_first_4096_bytes(monkeypatch: pytest.MonkeyPatch) -> None | E15 (script half): an unparseable VmRSS exits 125 before the checker exec.
@@ -25,6 +29,7 @@ live in test_linux_runner_provisioned.py and skip on unprovisioned hosts; a skip
 import builtins
 import io
 import os
+import re
 from dataclasses import replace
 from pathlib import Path
 from typing import Any
@@ -175,8 +180,8 @@ def test_e9_both_kernel_banners_required_in_order() -> None:
         assert _rejected(_execution(stdout=altered))[0] == "INTERNAL_ERROR"
 
 
-def test_kernel_name_annotation_is_rejected_until_qualified() -> None:
-    """Q5 annotation is deliberately unqualified (design: Measured receipt envelope), so it fails closed."""
+def test_kernel_name_annotation_without_a_displayed_name_is_rejected() -> None:
+    """An annotation naming a kernel leaf that the statement never displays fails closed."""
     stdout = _execution().stdout.replace(
         b"Claim : Goal\n",
         b'-- also mentioned, and defined by the kernel: "Prim.Equiv"\nClaim : Goal\n',
@@ -184,13 +189,81 @@ def test_kernel_name_annotation_is_rejected_until_qualified() -> None:
     assert _rejected(_execution(stdout=stdout))[0] == "INTERNAL_ERROR"
 
 
-@pytest.mark.skip(
-    reason="E10/E11/E14 need the release statement parser (contracts/statement.md, plan V4) and "
-    "captured Q1/Q2/Q5/Q7 transcripts from the real antt-core; read_manifest is the envelope "
-    "reader only, exposes no footer count or kernel-name set, and rejects the annotation."
-)
-def test_e10_e11_e14_release_parser_controls() -> None:
-    """E10 (Q1 footer 3 vs two displayed), E11 (Q2 Empty first), E14 (Q5/Q7 printer leaves)."""
+def _probe(name: str) -> Execution:
+    """A transcript captured from the pinned checker (audit probes Q1, Q2, Q5 and Q7)."""
+    selector = "Claim" if name.endswith("Claim") else "Anchor"
+    stdout = (Path(__file__).parents[1] / f"fixtures/probes/{name}.stdout").read_bytes()
+    return replace(_execution(stdout=stdout), job=Job(selector, b"", ""))
+
+
+def test_e10_body_only_helper_counts_in_the_footer_but_is_not_displayed() -> None:
+    anchor, claim = read_manifest(_probe("Q1-Anchor")), read_manifest(_probe("Q1-Claim"))
+    assert claim.closure == anchor.closure and claim.closure.count(b" : Type 0") == 2
+    assert (claim.dependencies, claim.items, anchor.items) == (3, 6, 5)
+
+
+def test_e11_negated_claim_displays_exactly_one_more_key() -> None:
+    anchor, claim = read_manifest(_probe("Q2-Anchor")), read_manifest(_probe("Q2-Claim"))
+    assert claim.closure == b"data Empty : Type 0 where\n\n" + anchor.closure
+    assert (claim.items, claim.conclusion) == (anchor.items + 1, "Goal → Empty")
+
+
+def test_e14_kernel_names_are_exactly_the_displayed_leaves() -> None:
+    """The originals parse; a dropped, repeated, reordered or added name is rejected."""
+    q5, q7 = read_manifest(_probe("Q5-Anchor")), read_manifest(_probe("Q7-Anchor"))
+    assert (q5.items, q5.dependencies, q5.kernel_names) == (3, 2, ("Prim.Equiv",))
+    assert (q7.items, q7.dependencies, q7.kernel_names) == (1, 0, ("Prim.IsContr",))
+    several = read_manifest(_probe("three-kernel-names-Anchor"))
+    assert several.kernel_names == ("Prim.Equiv", "Prim.Fiber", "Prim.IsContr")
+    label = b"-- also mentioned, and defined by the kernel: "
+    for name, kernel, wrong in (
+        ("Q5-Anchor", b'"Prim.Equiv"', b'"Prim.Equiv", "Prim.Equiv"'),
+        ("Q5-Anchor", b'"Prim.Equiv"', b'"Prim.Equiv", "Prim.IsContr"'),
+        ("Q5-Anchor", b'"Prim.Equiv"', b'"Prim.Fiber"'),
+        ("Q7-Anchor", b'"Prim.IsContr"', b'"Prim.Fiber", "Prim.IsContr"'),
+        (
+            "three-kernel-names-Anchor",
+            b'"Prim.Equiv", "Prim.Fiber"',
+            b'"Prim.Fiber", "Prim.Equiv"',
+        ),
+    ):
+        probe = _probe(name)
+        line = label + kernel
+        assert line in probe.stdout
+        for stdout in (
+            probe.stdout.replace(line, label + wrong),
+            re.sub(rb"-- also mentioned[^\n]*\n", b"", probe.stdout),
+        ):
+            assert _rejected(replace(probe, stdout=stdout)) == (
+                "INTERNAL_ERROR",
+                "anchor",
+                "unrecognized_transcript",
+            )
+    # An unqualified quoted name is refused, annotated or not; so is a comment in the display.
+    q1, unknown = _probe("Q1-Anchor"), _probe("Q5-Anchor").stdout.replace(b"Equiv", b"Other")
+    for stdout in (
+        unknown,
+        q1.stdout.replace(b"Goal = U\n", b'Goal = "Prim.Other"\n'),
+        q1.stdout.replace(b"  u : U\n", b"  u : U -- hidden\n"),
+    ):
+        assert stdout != q1.stdout
+        assert _rejected(replace(q1, stdout=stdout))[0] == "INTERNAL_ERROR"
+
+
+def test_footer_and_item_counts_agree_in_number() -> None:
+    q7 = _probe("Q7-Anchor")
+    for old, new in (
+        (b"checked: 1 item\n", b"checked: 1 items\n"),
+        (b"checked: 1 item\n", b"checked: 2 item\n"),
+        (b"on 0 other items;", b"on 0 other item;"),
+        (b"on 0 other items;", b"on 1 other item;"),
+        (b"on 0 other items;", b"on 00 other items;"),
+    ):
+        assert old in q7.stdout
+        assert _rejected(replace(q7, stdout=q7.stdout.replace(old, new)))[0] == "INTERNAL_ERROR"
+    grown = q7.stdout.replace(b"checked: 1 item\n", b"checked: 2 items\n")
+    one = grown.replace(b"on 0 other items;", b"on 1 other item;")
+    assert read_manifest(replace(q7, stdout=one)).dependencies == 1
 
 
 def _run_preflight(monkeypatch: pytest.MonkeyPatch, status: bytes) -> list[Any]:

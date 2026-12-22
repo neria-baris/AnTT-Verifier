@@ -1,0 +1,80 @@
+kernel: new
+kernel: proved
+checked: 500 items
+native extensions enabled: none; items that took an answer from native code: 0
+
+data CRaw : Type 0 where
+  CP0 : CRaw
+  CP1 : CRaw
+  CP2 : CRaw
+  CE0 : (i : 𝕀) → CRaw [i = 0 ↦ CP0 | i = 1 ↦ CP2]
+
+data AuxCircle : Type 0 where
+  auxBase : AuxCircle
+  auxLoop : (i : 𝕀) → AuxCircle [i = 0 ↦ auxBase | i = 1 ↦ auxBase]
+
+data SetTrunc (A : Type 0) : Type 0 where
+  setInc : A → SetTrunc A
+  setHub : (AuxCircle → SetTrunc A) → SetTrunc A
+  setSpoke : (s : AuxCircle) → (f : AuxCircle → SetTrunc A) → (i : 𝕀) → SetTrunc A [i = 0 ↦ setHub f | i = 1 ↦ f s]
+
+Tr : Type 0 → Type 0
+Tr = λ A. SetTrunc A
+
+CObj : Type 0
+CObj = Tr CRaw
+
+CM0 : CObj
+CM0 = setInc CP2
+
+CM1 : CObj
+CM1 = setInc CP1
+
+record Marking (X : Type 0) : Type 0 where
+  m0 : X
+  m1 : X
+
+CMarks : Marking CObj
+CMarks = record {m0 = CM0; m1 = CM1}
+
+data RRaw : Type 0 where
+  RP0 : RRaw
+  RP1 : RRaw
+
+RObj : Type 0
+RObj = Tr RRaw
+
+RM0 : RObj
+RM0 = setInc RP0
+
+RM1 : RObj
+RM1 = setInc RP1
+
+RMarks : Marking RObj
+RMarks = record {m0 = RM0; m1 = RM1}
+
+record Fiber (A : Type 0) (B : Type 0) (f : A → B) (y : B) : Type 0 where
+  preimage : A
+  witness : Path B (f preimage) y
+
+record IsContr (A : Type 0) : Type 0 where
+  center : A
+  contract : (x : A) → Path A center x
+
+record IsEquiv (A : Type 0) (B : Type 0) (f : A → B) : Type 0 where
+  fiberContractible : (y : B) → IsContr (Fiber A B f y)
+
+markPost : (A : Type 0) → (B : Type 0) → (A → B) → Marking A → Marking B
+markPost = λ A B f a. record {m0 = f a.m0; m1 = f a.m1}
+
+record Witness (A : Type 0) (B : Type 0) (a : Marking A) (b : Marking B) : Type 0 where
+  f : A → B
+  q : IsEquiv A B f
+  h : Path (Marking B) (markPost A B f a) b
+
+Goal : Type 0
+Goal = Witness RObj CObj RMarks CMarks
+
+Anchor : Goal → Goal
+-- it rests on 20 other items; items that took an answer from native code: 0; axioms: none
+passed

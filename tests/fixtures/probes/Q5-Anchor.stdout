@@ -1,0 +1,15 @@
+kernel: new
+kernel: proved
+checked: 3 items
+native extensions enabled: none; items that took an answer from native code: 0
+
+data U : Type 0 where
+  u : U
+
+Goal : Type 0
+Goal = "Prim.Equiv" {0} U U
+
+-- also mentioned, and defined by the kernel: "Prim.Equiv"
+Anchor : Goal → Goal
+-- it rests on 2 other items; items that took an answer from native code: 0; axioms: none
+passed
