@@ -5,6 +5,8 @@
 # benchmarks.measure_answers.truth(question: str, answer: str, a: Diagram, b: Diagram) -> bool | Undocumented
 # benchmarks.measure_answers.side(s: Side) -> str | Undocumented
 # benchmarks.measure_answers.encode(a: Diagram, b: Diagram) -> tuple[bytes, bytes] | Undocumented
+# benchmarks.measure_answers.encode.<locals>.new(kind: str, index: int) -> str | Undocumented
+# benchmarks.measure_answers.encode.<locals>.new_side(s: Side) -> str | Undocumented
 # benchmarks.measure_answers.profile() -> Profile | Undocumented
 # benchmarks.measure_answers.check(pair: tuple[bytes, bytes]) -> tuple[str, str, int | None] | Undocumented
 # benchmarks.measure_answers.main() -> None | Undocumented
@@ -130,10 +132,25 @@ def encode(a: Diagram, b: Diagram) -> tuple[bytes, bytes]:
         "squares": [[f"s{i}", *map(side, q)] for i, q in enumerate(a.squares)],
         "marks": [[m.name, f"{'pes'[m.dimension]}{m.index}"] for m in a.marks],
     }
-    lines = [f"point p{i};" for i in reversed(range(b.points))]
-    lines += [f"edge e{i}:p{s}->p{t};" for i, (s, t) in enumerate(b.edges)]
-    lines += [f"square s{i}:{','.join(map(side, q))};" for i, q in enumerate(b.squares)]
-    lines += [f"export {m.name}={'pes'[m.dimension]}{m.index};" for m in b.marks]
+    # The candidate names and orders every cell differently from the question.
+    counts = {"p": b.points, "e": len(b.edges), "s": len(b.squares)}
+
+    def new(kind: str, index: int) -> str:
+        return f"{'zyx'['pes'.index(kind)]}{counts[kind] - index}"
+
+    def new_side(s: Side) -> str:
+        return f"id({new('p', s.index)})" if s.kind == "vertex" else new("e", s.index)
+
+    lines = [f"point {new('p', i)};" for i in reversed(range(b.points))]
+    lines += [
+        f"edge {new('e', i)}:{new('p', s)}->{new('p', t)};"
+        for i, (s, t) in reversed(list(enumerate(b.edges)))
+    ]
+    lines += [
+        f"square {new('s', i)}:{','.join(map(new_side, q))};"
+        for i, q in reversed(list(enumerate(b.squares)))
+    ]
+    lines += [f"export {m.name}={new('pes'[m.dimension], m.index)};" for m in b.marks]
     return json.dumps(spec).encode(), f"hit v1 {b.tag} {{ {' '.join(lines)} }}".encode()
 
 

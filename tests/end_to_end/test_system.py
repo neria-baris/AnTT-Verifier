@@ -7,6 +7,9 @@
 # tests.end_to_end.test_system._summary(case: str) -> tuple[Any, ...] | Undocumented
 # tests.end_to_end.test_system._leftovers() -> list[Path] | Undocumented
 # tests.end_to_end.test_system.test_reference_case_decision_replay_and_reward(case: str) -> None | Undocumented
+# tests.end_to_end.test_system.test_b9_expanded_candidate_is_unsupported() -> None | Undocumented
+# tests.end_to_end.test_system.test_h8_cleanup_fault_is_internal_and_keeps_the_finished_runs(monkeypatch: pytest.MonkeyPatch, failing: int) -> None | Undocumented
+# tests.end_to_end.test_system.test_h8_cleanup_fault_is_internal_and_keeps_the_finished_runs.<locals>.broken(group: Path) -> None | Undocumented
 # tests.end_to_end.test_system.test_r18_forced_expiry_is_a_timeout_twice_and_then_recovers(monkeypatch: pytest.MonkeyPatch) -> None | Undocumented
 # tests.end_to_end.test_system.test_r19_substituted_checker_is_never_a_verdict(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None | Root owns the installed checker, so its path is redirected to an unapproved program.
 # tests.end_to_end.test_system.test_r19_substituted_checker_is_never_a_verdict.<locals>.redirected(data: bytes, profile: Profile) -> deployment.DeploymentManifest | Undocumented
@@ -105,10 +108,45 @@ def test_reference_case_decision_replay_and_reward(case: str) -> None:
     for result in (first, again):
         assert result.status == status, result.events
         assert len(result.runs) == RUNS.get(status, 0)
+        if status == "UNKNOWN":
+            assert result.events[-1].detail == "no_recipe"
         assert (result.evidence is not None) == (status in REWARDS)
         reward = project_reward(result)
         assert (reward.value, reward.include) == REWARDS.get(status, (None, False))
     assert _leftovers() == []
+
+
+def test_b9_expanded_candidate_is_unsupported() -> None:
+    spec, candidate = _inputs("R01")[0], b"hit v1 raw {" + b"point a;" * 8000 + b"}"
+    assert len(candidate) == 64013
+    first = verify(spec, candidate, LIBRARY, _approved_profile())
+    for result in (first, replay(spec, candidate, LIBRARY, first, _approved_profile())):
+        assert (result.status, result.runs, result.evidence) == ("UNSUPPORTED", (), None)
+        assert [event.phase for event in result.events] == ["spec", "parse", "bind"]
+        assert result.events[-1].detail == "shape_limit"
+        assert project_reward(result).include is False
+
+
+@pytest.mark.parametrize("failing", [1, 2])
+def test_h8_cleanup_fault_is_internal_and_keeps_the_finished_runs(
+    monkeypatch: pytest.MonkeyPatch, failing: int
+) -> None:
+    clean = linux_runner._cleanup_group  # pyright: ignore[reportPrivateUsage]
+    calls: list[Path] = []
+
+    def broken(group: Path) -> None:
+        clean(group)
+        calls.append(group)
+        if len(calls) == failing:
+            raise RuntimeError("cleanup fault")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(linux_runner, "_cleanup_group", broken)
+        result = _verify("R01")
+    assert (result.status, result.evidence) == ("INTERNAL_ERROR", None)
+    assert result.events[-1].detail == "isolation_failed"
+    assert len(result.runs) == failing - 1 and len(calls) == failing
+    assert _verify("R01").status == "VERIFIED"
 
 
 def test_r18_forced_expiry_is_a_timeout_twice_and_then_recovers(
@@ -126,8 +164,8 @@ def test_r18_forced_expiry_is_a_timeout_twice_and_then_recovers(
             "execute_core",
             lambda job, profile, _: run(job, profile, monotonic_ns() + 1_000_000_000),
         )
-        for _ in range(2):
-            result = _verify("R18")
+        first = _verify("R18")
+        for result in (first, replay(*_inputs("R18"), LIBRARY, first, _approved_profile())):
             assert (result.status, result.evidence) == ("TIMEOUT", None)
             assert [execution.stop for execution in result.runs] == ["wall"]
             assert project_reward(result).include is False
@@ -150,10 +188,13 @@ def test_r19_substituted_checker_is_never_a_verdict(
 
     with monkeypatch.context() as patch:
         patch.setattr(deployment, "decode_deployment_manifest", redirected)
-        result = _verify("R19")
-        assert (result.status, result.evidence, result.runs) == ("INTERNAL_ERROR", None, ())
-        assert result.events[-1].detail == "runtime_unqualified"
-        assert project_reward(result).include is False
+        with pytest.raises(ValueError, match="digest mismatch"):
+            backend._authenticate(_approved_profile())  # pyright: ignore[reportPrivateUsage]
+        first = _verify("R19")
+        for result in (first, replay(*_inputs("R19"), LIBRARY, first, _approved_profile())):
+            assert (result.status, result.evidence, result.runs) == ("INTERNAL_ERROR", None, ())
+            assert result.events[-1].detail == "runtime_unqualified"
+            assert project_reward(result).include is False
     assert _verify("R01").status == "VERIFIED"
 
 
@@ -222,6 +263,7 @@ def test_additional_boundary_cases(spec: bytes, candidate: bytes, status: str) -
 def test_h7_concurrent_requests_match_sequential_ones() -> None:
     cases = ["R01", "R03", "R09", "R10", "R12", "R16"]
     expected = [_summary(case) for case in cases]
+    assert [summary[0] for summary in expected] == [CASES[case]["status"] for case in cases]
     # Fork carries the opened gate into the workers.
     with ProcessPoolExecutor(2, mp_context=get_context("fork")) as pool:
         assert list(pool.map(_summary, cases)) == expected

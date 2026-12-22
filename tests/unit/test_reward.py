@@ -147,6 +147,11 @@ INCONSISTENT_MUTATIONS: list[Callable[[Result], Result]] = [
     lambda r: _with_anchor(r, stop="wall"),
     lambda r: _with_anchor(r, code=1),
     lambda r: _with_anchor(r, profile=replace(r.profile, revision="other")),
+    lambda r: _with_anchor(r, job=replace(r.runs[0].job, selector="Claim")),
+    lambda r: _with_claim(r, stop="wall"),
+    lambda r: _with_claim(r, code=1),
+    lambda r: _with_claim(r, profile=replace(r.profile, revision="other")),
+    lambda r: replace(r, status="OTHER", evidence=None),  # type: ignore[arg-type]
     lambda r: _with_claim(r, job=replace(_claim_job(r), selector="Anchor")),
     lambda r: _with_claim(r, job=replace(_claim_job(r), source=b"forged")),
 ]

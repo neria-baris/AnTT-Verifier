@@ -45,13 +45,16 @@ _SPOKE = (
 )
 _NOT_BOTH = "finFirstNotNext nat1 (finFirst natZero) (pathCompose (Fin nat2) none"
 
-_REVERSAL = (
-    "Claim : (K : MarkKit) (A B : Type 0) (f : A → B) (g : B → A) (a : K.M A) (b : K.M B) → "
-    "Path (K.M B) (K.map A B f a) b → "
-    "Path (K.M A) (K.map B A g b) (K.map B A g (K.map A B f a))\nClaim = λ K A B f g a b h. PROOF\n"
+_TORUS_REVERSED = (
+    "Claim : (g : SBouquet → STorus) → IsEquiv SBouquet STorus g → "
+    "Path (PairMarks STorus) (pairMarksMap SBouquet STorus g bouquetMarks) torusMarks → Empty\n"
+    "Claim = λ g e h. let d : InverseData SBouquet STorus g = "
+    "equivalenceInverseData SBouquet STorus g e in torusBouquetNoMarkedMap d.inverse (PROOF)\n"
 )
-_ENDS = "(K.map B A g (K.map A B f a)) (K.map B A g b)"
-_MAPPED = "pathApply (K.M B) (K.M A) (K.map B A g) (K.map A B f a) b h"
+_TORUS_MAPPED = (
+    "pathApply (PairMarks STorus) (PairMarks SBouquet) (pairMarksMap STorus SBouquet d.inverse) "
+    "(pairMarksMap SBouquet STorus g bouquetMarks) torusMarks h"
+)
 _SPHERE = (
     "Claim : (y : SSphere) (p : Path SSphere y y) → "
     "Path (SetTrunc (Path SSphere y y)) (setInc p) (setInc (pathRefl SSphere y))\nClaim = "
@@ -78,9 +81,22 @@ _CONTROLS: dict[str, tuple[str, str | None]] = {
         "Claim = λ s. circleLoopNotRefl (⟨j⟩ ⟨i⟩ s @ i j)\n",
         None,
     ),
-    # P10: the marking path must be reversed before the inverse homotopy applies.
-    "P10_reversed": (_REVERSAL.replace("PROOF", f"pathInverse (K.M A) {_ENDS} ({_MAPPED})"), None),
-    "P10_not_reversed": (_REVERSAL.replace("PROOF", _MAPPED), "TypeMismatch"),
+    # P10: the reversed marked torus pair; h moves the base along an arbitrary path.
+    "P10_reversed_pair": (
+        _TORUS_REVERSED.replace(
+            "PROOF", "markedInverse pairMarkingKit SBouquet STorus g d bouquetMarks torusMarks h"
+        ),
+        None,
+    ),
+    "P10_without_inverse_homotopy": (
+        _TORUS_REVERSED.replace(
+            "PROOF",
+            "pathInverse (PairMarks SBouquet) (pairMarksMap STorus SBouquet d.inverse "
+            "(pairMarksMap SBouquet STorus g bouquetMarks)) "
+            f"(pairMarksMap STorus SBouquet d.inverse torusMarks) ({_TORUS_MAPPED})",
+        ),
+        "TypeMismatch",
+    ),
     # P11: loops at a variable base need the conjugation, not only the base case.
     "P11_every_base": (
         _SPHERE + "loopsTrivialAtEveryPoint SSphere ssBase sphereSection sphereSectionBeta "
@@ -89,6 +105,14 @@ _CONTROLS: dict[str, tuple[str, str | None]] = {
     ),
     "P11_base_case_only": (
         _SPHERE + "λ y p. sectionLoops SSphere ssBase sphereSection sphereSectionBeta p\n",
+        "TypeMismatch",
+    ),
+    # P11: the base law belongs to the chosen section, not to an arbitrary one.
+    "P11_unbound_base_law": (
+        "Claim : (σ : (y : SSphere) → SetTrunc (Path SSphere ssBase y)) → "
+        "(p : Path SSphere ssBase ssBase) → Path (SetTrunc (Path SSphere ssBase ssBase)) "
+        "(setInc p) (setInc (pathRefl SSphere ssBase))\n"
+        "Claim = λ σ p. sectionLoops SSphere ssBase σ sphereSectionBeta p\n",
         "TypeMismatch",
     ),
     # P16: the spoke method needs its base case; propositionality alone would prove Empty.
