@@ -10,9 +10,12 @@ proved to meet its specification.
 **Status: verdicts are enabled on a provisioned Linux host with an operator
 approval file; everywhere else every request ends in** ``INTERNAL_ERROR``. On
 ``raw`` questions most wrong answers are still ``UNKNOWN`` rather than
-``REFUTED``, so do not read the mean reward there as accuracy. The training
-integration and an independent comparison with Agda are not done yet. Model
-training is out of scope here.
+``REFUTED``, so do not read the mean reward there as accuracy. An
+independent comparison with Agda is not done yet.
+
+Training: ``hit_verifier.training.HitReward`` is a reward function for the TRL
+``GRPOTrainer`` (1.6 or later). It verifies every answer afresh and returns
+``None`` where nothing was decided. No model has been trained with it yet.
 
 What it checks
 --------------
