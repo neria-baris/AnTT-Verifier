@@ -10,6 +10,7 @@
 # tests.unit.test_target_statement.test_f4_g6_g7_g11_g14_only_the_exact_negative_claim_refutes() -> None | Undocumented
 # tests.unit.test_target_statement.test_e7_an_overrun_is_not_a_receipt() -> None | Undocumented
 # tests.unit.test_target_statement.test_t1_t6_values_are_frozen_and_names_do_not_reach_the_target() -> None | Undocumented
+# tests.unit.test_target_statement.test_t6_renamed_private_cells_change_the_input_and_not_the_target() -> None | Undocumented
 # END FUNCTION INDEX
 """The generated target states the question asked: hand-written statements and single faults."""
 
@@ -19,12 +20,14 @@ from hashlib import sha256
 import pytest
 
 from hit_verifier.backend import read_manifest
+from hit_verifier.candidate import parse_candidate
 from hit_verifier.compiler import audit_carrier, compile_carrier
+from hit_verifier.normalization import normalize_presentation
 from hit_verifier.obligations import assemble_job, build_goal, validate_goal_binding
 from hit_verifier.proofs import propose_certificate
 from hit_verifier.semantics import certify
 from hit_verifier.types import Diagram, Failure, Mark, Problem, Side, Specification
-from tests.unit.proof_cases import fixture
+from tests.unit.proof_cases import FIXTURES, fixture
 from tests.unit.test_semantics import (
     _LIBRARY,  # pyright: ignore[reportPrivateUsage]
     _PROFILE,  # pyright: ignore[reportPrivateUsage]
@@ -111,6 +114,11 @@ def test_f1_f10_d1_d9_hand_written_statements() -> None:
     [
         (RECTANGLE, "i = 1 ↦ RE3 j", "i = 1 ↦ RE3 i"),
         (RECTANGLE, "i = 0 ↦ RE2 j | i = 1 ↦ RE3 j", "i = 0 ↦ RE3 j | i = 1 ↦ RE2 j"),
+        (
+            TWO_LOOPS,
+            "  RS1 : (i : 𝕀) (j : 𝕀) → RRaw [i = 0 ↦ RE0 j | i = 1 ↦ RE0 j",
+            "  RS1 : (i : 𝕀) (j : 𝕀) → RRaw [i = 0 ↦ RE0 j | i = 1 ↦ RE0 i",
+        ),
         (RECTANGLE, "  RP3 : RRaw\n", ""),
         (RECTANGLE, "  RP3 : RRaw\n", "  RP3 : (i : 𝕀) → RRaw [i = 0 ↦ RP0 | i = 1 ↦ RP0]\n"),
         (TWO_LOOPS, "  RE1 : (i : 𝕀) → RRaw [i = 0 ↦ RP0 | i = 1 ↦ RP0]\n", ""),
@@ -198,6 +206,7 @@ def test_f4_g6_g7_g11_g14_only_the_exact_negative_claim_refutes() -> None:
     altered = [claim.stdout.replace(old.encode(), new.encode()) for old, new in faults]
     altered += [
         claim.stdout.replace(goal_block, goal_block * 2),
+        claim.stdout.replace(goal_block, b"Goal : Type 0\nGoal = Unit\n\n"),
         claim.stdout.replace(empty_block, b"data Empty : Type 0 where\n  bad : Empty\n\n"),
         claim.stdout.replace(empty_block, empty_block + b"Extra : Type 0\nExtra = Empty\n\n"),
         anchor.stdout,
@@ -238,3 +247,21 @@ def test_t1_t6_values_are_frozen_and_names_do_not_reach_the_target() -> None:
     goals = [build_goal(problem, _LIBRARY, _PROFILE) for problem in (first, renamed)]
     assert goals[0].digest == goals[1].digest and goals[0] != goals[1]
     assert sha256(goals[0].anchor_source).hexdigest() == goals[0].digest
+
+
+def test_t6_renamed_private_cells_change_the_input_and_not_the_target() -> None:
+    text = (FIXTURES / "R02.candidate.hit").read_bytes()
+    assert text.strip() == (
+        b"hit v1 raw { square f:t,t,s,s; edge s:z->z; point z; edge t:z->z; "
+        b"export x=z; export u=s; export v=t; export face=f; }"
+    )
+    renamed = (
+        b"hit v1 raw { square cell:p2,p2,p1,p1; edge p1:base->base; point base; "
+        b"edge p2:base->base; export x=base; export u=p1; export v=p2; export face=cell; }"
+    )
+    reference = fixture("R02").spec.diagram
+    digests = {
+        _payload(reference, normalize_presentation(parse_candidate(item)))
+        for item in (text, renamed)
+    }
+    assert len(digests) == 1 and sha256(text).digest() != sha256(renamed).digest()

@@ -107,6 +107,7 @@ def test_frozen_graph_matrix() -> None:
             graphs.append((n, edges, labels))
     counts = [0, 0, 0]
     positive = [0, 0, 0]
+    joined_to_apart = apart_to_joined = 0
     for na, ea, ca in graphs:
         for nb, eb, cb in graphs:
             aa = [()] + [(i,) for i in range(na)] + list(permutations(range(na), 2))
@@ -130,8 +131,13 @@ def test_frozen_graph_matrix() -> None:
                     assert (result.polarity == "positive") == expected
                     counts[dim] += 1
                     positive[dim] += expected
+                    if dim == 2 and size_a == size_b:
+                        joined = ca[left[0]] == ca[left[1]], cb[right[0]] == cb[right[1]]
+                        joined_to_apart += joined == (True, False)
+                        apart_to_joined += joined == (False, True)
     assert counts == [5625, 81225, 906100]
     assert positive == [2515, 36203, 358656]
+    assert (joined_to_apart, apart_to_joined) == (16068, 29556)
 
 
 def test_rename_renderer_validates_mapping_and_emits_inverse_methods() -> None:

@@ -46,10 +46,25 @@ def test_k1_k2_k6_first_failure_stops_the_run(
     # A release run stays blocked even when every available stage passes.
     assert run_all_tests.main(mode) == int(mode == ["--release"])
     stages = list(ran)
-    names = ["lock", "check", "format", "pyright", "scripts/generate_function_indexes.py"]
-    names += [] if mode == ["--static"] else ["tests"]
-    names += ["tests/differential", "benchmarks", "mutmut"] if mode == ["--release"] else []
-    assert all(name in stage for name, stage in zip(names, stages, strict=True))
+    run_locked, group = "uv run --locked ", "uv run --locked --group mutation "
+    expected = [
+        "uv lock --check",
+        run_locked + "ruff check src scripts tests benchmarks",
+        run_locked + "ruff format --check src scripts tests benchmarks",
+        run_locked + "pyright",
+        run_locked + "python scripts/generate_function_indexes.py --check",
+    ]
+    if mode != ["--static"]:
+        expected += [
+            run_locked + "pytest tests --ignore=tests/differential --ignore=tests/mutation"
+        ]
+    if mode == ["--release"]:
+        expected += [
+            group + "pytest tests/differential tests/mutation",
+            run_locked + "pytest benchmarks --benchmark-only",
+            group + "mutmut run",
+        ]
+    assert [" ".join(stage) for stage in stages] == expected
     for failing in range(len(stages)):
         ran.clear()
         assert run_all_tests.main(mode) == 5

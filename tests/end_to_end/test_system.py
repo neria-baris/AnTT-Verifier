@@ -6,6 +6,7 @@
 # tests.end_to_end.test_system._summary(case: str) -> tuple[Any, ...] | Undocumented
 # tests.end_to_end.test_system._leftovers() -> list[Path] | Undocumented
 # tests.end_to_end.test_system.test_reference_case_decision_replay_and_reward(case: str) -> None | Undocumented
+# tests.end_to_end.test_system.test_g14_a_relabelled_circle_set_receipt_is_no_evidence() -> None | The genuine R05 receipts certify under their own recipe and not under "rename".
 # tests.end_to_end.test_system.test_b9_expanded_candidate_is_unsupported() -> None | Undocumented
 # tests.end_to_end.test_system.test_h8_cleanup_fault_is_internal_and_keeps_the_finished_runs(monkeypatch: pytest.MonkeyPatch, failing: int) -> None | Undocumented
 # tests.end_to_end.test_system.test_h8_cleanup_fault_is_internal_and_keeps_the_finished_runs.<locals>.broken(group: Path) -> None | Undocumented
@@ -27,6 +28,7 @@ Needs the provisioned Linux host with the operator approval file and a bounded p
 
 import json
 from concurrent.futures import ProcessPoolExecutor
+from dataclasses import replace
 from pathlib import Path
 from time import monotonic_ns
 from typing import Any
@@ -36,8 +38,11 @@ import pytest
 from hit_verifier import backend, deployment, linux_runner, orchestrator
 from hit_verifier.orchestrator import replay, verify
 from hit_verifier.reward import project_reward
+from hit_verifier.semantics import certify
 from hit_verifier.types import Failure, Limits, Profile, Result
 from scripts.build_release_library import build_release_library
+from scripts.check_generated_proofs import build_case
+from tests.unit.proof_cases import fixture
 
 LIBRARY = build_release_library()
 FIXTURES = Path(__file__).parents[1] / "reference/fixtures"
@@ -106,6 +111,22 @@ def test_reference_case_decision_replay_and_reward(case: str) -> None:
         reward = project_reward(result)
         assert (reward.value, reward.include) == REWARDS.get(status, (None, False))
     assert _leftovers() == []
+
+
+def test_g14_a_relabelled_circle_set_receipt_is_no_evidence() -> None:
+    """The genuine R05 receipts certify under their own recipe and not under "rename"."""
+    problem, profile = fixture("R05"), _approved_profile()
+    _, proposal, _ = build_case(problem, LIBRARY)
+    goal = orchestrator.build_goal(problem, LIBRARY, profile)
+    assert proposal is not None and (proposal.recipe, proposal.polarity) == (
+        "circle-set",
+        "negative",
+    )
+    anchor, claim = _verify("R05").runs
+    assert certify(problem, goal, profile, proposal, anchor, claim).polarity == "negative"
+    with pytest.raises(Failure) as refused:
+        certify(problem, goal, profile, replace(proposal, recipe="rename"), anchor, claim)
+    assert refused.value.args == ("INTERNAL_ERROR", "audit", "recipe_polarity")
 
 
 def test_b9_expanded_candidate_is_unsupported() -> None:
